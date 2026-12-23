@@ -1,7 +1,13 @@
 # Changelog
 
-## 0.4.0 (built 2026-12-23, not yet tested in Logic)
+## 0.4.0 (finished 2026-12-23)
 
+- Tested in Logic on the Intel Mac: everything works, no issues. The test list covered install; with Solo Line, the panel's note changing
+  with the melody heard, in Line and in Rotary; a dash on Stop; and the Note line dimming with the melody off.
+- Automatic checks (GitHub run 51339337685), none failed: engine test 339,987 checks (Linux, Intel Mac, Apple Silicon), mapper test
+  152, the plugin-layer check; auval passed on macOS 15 (Intel) and macOS 26 (Apple Silicon); pluginval passed at strictness 5 (AU
+  and VST3 on Intel, AU on Apple Silicon); universal binary. The Apple Silicon job ran on its third attempt: GitHub had no runner for
+  the first two.
 - **The melody's note, live on the panel**: at the top of the Melody box, with a blue lamp, in both views. A dash when stopped or
   bypassed; dimmed while the melody is off.
 - No change to the engine, the control list or the mapper.

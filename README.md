@@ -6,7 +6,7 @@ Nonlinearcircuits. The module has no firmware; its published build guide was use
 
 In Logic: a MIDI FX slot of a Software Instrument track, **Audio Units > particledots > 8-Bit Cyfucked**.
 
-Status: **version 0.4.0 (the melody's note on the panel), built, not yet tested in Logic.** 0.3.0 (the Rotary view) was tested in Logic on 2026-12-22 on the Intel Mac: works. 0.2.0 (milestone 2) was tested in Logic on 2026-12-22 on the Intel Mac: no faults found. The two Plays
+Status: **version 0.4.0 (the melody's note on the panel), finished.** Tested in Logic on 2026-12-23 on the Intel Mac: everything works, no issues. 0.3.0 (the Rotary view) was tested in Logic on 2026-12-22 on the Intel Mac: works. 0.2.0 (milestone 2) was tested in Logic on 2026-12-22 on the Intel Mac: no faults found. The two Plays
 settings of the melody could not be told apart by ear in Solo Line, where they differ on few steps (see "The melody"); that difference is
 confirmed by the automatic tests only. 0.1.0 (milestone 1) was tested the same day on both Macs (M4 Mac mini and Intel Mac): no issues.
 
