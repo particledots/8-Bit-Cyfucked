@@ -1,6 +1,7 @@
 // The engine's own tests: no JUCE, no host. The build workflow runs them on every push.
 
 #include "cyf/Engine.h"
+#include "cyf/Presets.h"
 #include "cyf/Scales.h"
 #include "circuit_solver.h"
 
@@ -224,6 +225,8 @@ static Settings randomSettings (std::mt19937& g)
     s.keys = (int) (g() % 3); s.scale = (int) (g() % 29); s.key = (int) (g() % 12); s.velocity = 1 + (int) (g() % 127);
     for (auto& n : s.note) n = 30 + (int) (g() % 60);
     s.gatesOn = (g() | g()) & 0x1FFu; s.gateMode = (int) (g() % 2); s.lengthPercent = 5 + (int) (g() % 96);
+    s.melodyOn = g() % 2 != 0; s.melodyFrom = (int) (g() % 4); s.melodyPlays = (int) (g() % 2); s.melodyLowest = (int) (g() % 7);
+    s.melodyRange = 1 + (int) (g() % 4); s.melodyChannel = 1 + (int) (g() % 3);
     return s;
 }
 
@@ -548,6 +551,119 @@ static void testNotes()
     }
 }
 
+// ------------------------------------------------------------------------------------------------ the melody
+
+// What the melody should play, worked out from the parts list's voltages and the scale tables, not from the engine's own rule.
+static int wantedMelody (unsigned outputs, const Settings& s)
+{
+    const double part = solver::cvOutputs (outputs, 12.0)[(size_t) s.melodyFrom] / solver::cvOutputs (255, 12.0)[(size_t) s.melodyFrom];
+    std::vector<int> choices;
+    if (s.scale == 0) { choices.assign (std::begin (s.note), std::end (s.note)); std::sort (choices.begin(), choices.end()); }
+    else
+    {
+        const auto& sc = scales::kScales[s.scale - 1];
+        for (int o = 0; o < s.melodyRange; ++o) for (int i = 0; i < sc.count; ++i) choices.push_back (24 + 12 * (s.melodyLowest + o) + s.key + sc.notes[(size_t) i]);
+        choices.push_back (24 + 12 * (s.melodyLowest + s.melodyRange) + s.key);
+    }
+    int p = choices[(size_t) std::floor (part * (double) (choices.size() - 1) + 0.5)];
+    while (p > 127) p -= 12;
+    return p;
+}
+
+static void testMelody()
+{
+    // The note itself: every state of the outputs, CV, scale and range. And no CV value lies on the edge between two notes,
+    // where Intel and Apple Silicon could round differently.
+    int wrong = 0, compared = 0; double edge = 1.0;
+    for (int scale = 0; scale <= 28; ++scale) for (int range = 1; range <= 4; ++range) for (int from = 0; from < 4; ++from)
+    {
+        Settings s; s.scale = scale; s.melodyRange = range; s.melodyFrom = from; s.key = (scale * 5 + range) % 12; s.melodyLowest = (scale + from) % 7;
+        for (int i = 0; i < 9; ++i) s.note[i] = 40 + (i * 7 + scale) % 30;
+        const int n = scale == 0 ? 8 : scales::kScales[scale - 1].count * range;
+        for (unsigned x = 0; x < 256; ++x)
+        {
+            ++compared; wrong += melodyPitch (x, s) != wantedMelody (x, s);
+            const double at = cvValue (x, from) * n; edge = std::min (edge, std::fabs (at - std::floor (at) - 0.5));
+        }
+        CHECK (scale == 0 || melodyPitch (0, s) == 24 + 12 * s.melodyLowest + s.key, "0 V is the Key in the lowest octave");
+        if (scale > 0 && s.melodyLowest + range < 8) CHECK (melodyPitch (255, s) == melodyPitch (0, s) + 12 * range, "the most is Range octaves above");
+        if (scale == 0) CHECK (melodyPitch (0, s) == *std::min_element (std::begin (s.note), std::end (s.note)) && melodyPitch (255, s) == *std::max_element (std::begin (s.note), std::end (s.note)), "Scale Off: from the lowest gate note to the highest");
+    }
+    checks += compared;
+    CHECK (wrong == 0, "the melody's note for %d combinations (%d wrong)", compared, wrong);
+    CHECK (edge > 1.0e-4, "no value on the edge between two notes (nearest %.6f)", edge);
+
+    // Running: one note at a time, the right one after every step, on its own channel.
+    std::mt19937 g (31);
+    int notes = 0, steps = 0, held = 0;
+    for (int round = 0; round < 120; ++round)
+    {
+        Settings s = randomSettings (g);
+        s.melodyOn = true; s.melodyChannel = 9; s.noteChannel = 1; s.keys = keysUse;
+        if (round % 4 == 0) s.gatesOn = 0;
+        Host h; h.s = s; const auto sizes = mixed ((unsigned) round);
+        int on = -1, bad = 0, before = -1; unsigned seen = 0; size_t mark = 0;
+        while (h.ppq < 32.0)
+        {
+            h.playTo (std::min (32.0, h.ppq + 0.01), sizes);
+            int struck = 0;
+            for (; mark < h.r.all.size(); ++mark)
+            {
+                const auto& e = h.r.all[mark]; if (e.kind != 'n' || e.channel != 9) continue;
+                if (e.value > 0) { bad += on >= 0; on = e.number; ++struck; ++notes; } else { bad += e.number != on; on = -1; }
+            }
+            const unsigned done = h.e.stepsPlayed() - seen; seen = h.e.stepsPlayed();
+            const int want = wantedMelody (h.e.chip().outputs, s);
+            if (done > 1) { before = want; ++bad; continue; }                                    // every step is longer than what we play at a time
+            if (done == 1)
+            {
+                ++steps; const bool again = want != before || h.e.stepInStretch() == 0 || s.melodyPlays == melodyEveryStep;
+                bad += struck != (again ? 1 : 0); held += again ? 0 : 1; before = want;
+            }
+            else bad += struck;
+            bad += on != want || h.e.melodyNote() != want;
+        }
+        CHECK (bad == 0, "round %d: the melody plays the CV's note, one at a time (%d wrong)", round, bad);
+        h.stop(); CHECK (h.e.melodyNote() < 0 && leftOn (h.r.all) == 0, "Stop ends the melody");
+    }
+    CHECK (notes > 2000 && held > 100, "%d notes, %d steps on which the note stayed", notes, held);
+
+    {   // A strobe key between two steps moves the outputs at once and the melody on the next step.
+        Host h; h.s.melodyOn = true; h.s.melodyFrom = 1; h.s.strobe = strobeKeyOpens; h.s.restart = restartOff; h.playTo (1.2, fixed (64));
+        const int was = h.e.melodyNote(); const auto outputs = h.e.chip().outputs;
+        h.block (64, { { 5, InputEvent::noteOn, 0, 36 } });
+        CHECK (h.e.chip().outputs != outputs && h.e.melodyNote() == was && melodyPitch (h.e.chip().outputs, h.s) != was, "between two steps the melody waits");
+        h.playTo (1.6, fixed (64)); CHECK (h.e.melodyNote() == melodyPitch (h.e.chip().outputs, h.s), "and moves on the step");
+    }
+    {   // Its controls while it plays: off at once; the rest from its next note.
+        Host h; h.s.melodyOn = true; h.s.gatesOn = 0; h.s.lfo1.level = 0; h.s.startPattern = 0; h.s.restart = restartOff; h.playTo (0.6, fixed (64));
+        CHECK (h.e.melodyNote() == 48, "an empty register is 0 V: the lowest note (%d)", h.e.melodyNote());
+        auto ons = [&] { int n = 0; for (auto& e : h.r.all) n += e.kind == 'n' && e.value > 0; return n; };
+        h.playTo (3.1, fixed (64)); CHECK (ons() == 1, "which lasts while nothing changes (%d)", ons());
+        h.s.melodyChannel = 5; h.block (64); CHECK (ons() == 1, "another channel waits for the step"); h.playTo (3.6, fixed (64)); CHECK (ons() == 2 && h.r.all.back().channel == 5, "and plays there");
+        h.s.scale = 5; h.s.melodyLowest = 4; h.playTo (4.1, fixed (64)); CHECK (h.e.melodyNote() == 72 && ons() == 3, "another scale and octave (%d)", h.e.melodyNote());
+        h.block (64, { { 3, InputEvent::allNotesOff, 0, 0 } }); CHECK (h.e.melodyNote() < 0, "All Notes Off ends it"); h.playTo (4.6, fixed (64)); CHECK (h.e.melodyNote() == 72, "until the next step");
+        h.s.melodyOn = false; h.block (64); CHECK (h.e.melodyNote() < 0 && leftOn (h.r.all) == 0, "switched off it ends at once");
+    }
+    std::printf ("melody: %d combinations of outputs, scale and range right; %d notes in %d steps, one at a time (nearest to an edge: %.4f of a note)\n", compared, notes, steps, edge);
+}
+
+static void testPresets()
+{
+    for (int p = 0; p < presets::kNum; ++p)
+    {
+        Host h; h.s = presets::make (p);
+        std::vector<int> perBar (64, 0); size_t mark = 0;
+        h.playTo (255.9, fixed (512));
+        for (; mark < h.r.all.size(); ++mark) if (h.r.all[mark].kind == 'n' && h.r.all[mark].value > 0) ++perBar[(size_t) std::min (63.0, (double) h.r.all[mark].at * h.qps() / 4.0 + 1e-6)];
+        CHECK (*std::min_element (perBar.begin(), perBar.end()) > 0, "%s plays in every one of 64 bars", presets::kNames[p]);
+        h.stop(); CHECK (leftOn (h.r.all) == 0, "%s stops clean", presets::kNames[p]);
+        std::mt19937 g ((unsigned) p); const Settings mine = randomSettings (g), got = presets::apply (p, mine);
+        CHECK (got.scale == mine.scale && got.key == mine.key && got.keys == mine.keys && got.noteChannel == mine.noteChannel && got.melodyChannel == mine.melodyChannel && got.ccChannel == mine.ccChannel, "%s leaves the track's settings alone", presets::kNames[p]);
+    }
+    std::printf ("presets: %d, each plays in every one of 64 bars and stops clean\n", presets::kNum);
+}
+
 // ------------------------------------------------------------------------------------------------ 5. the CVs
 
 static void testValues()
@@ -625,7 +741,7 @@ static void testFuzz()
                 if (g() % 40 == 0) { e.type = InputEvent::allNotesOff; for (auto& p : player) if (p.first.first == ch) p.second = false; } else player[{ ch, note }] = ! down;
                 ev.push_back (e); ++events;
             }
-            if (g() % 12 == 0) { const auto keep = h.s; h.s = randomSettings (g); if (g() % 2) h.s.keys = keep.keys; h.s.noteChannel = 1 + (int) (g() % 3); }
+            if (g() % 12 == 0) { const auto keep = h.s; h.s = randomSettings (g); if (g() % 2) h.s.keys = keep.keys; h.s.noteChannel = 1 + (int) (g() % 3); }                    // often the melody's channel too
             if (g() % 30 == 0) h.playing = ! h.playing;
             if (g() % 40 == 0) h.ppq = (double) (g() % 64000) / 1000.0;
             if (g() % 50 == 0) { h.looping = ! h.looping; h.loopStart = std::floor (h.ppq); h.loopEnd = h.loopStart + (g() % 3 == 0 ? 0.05 : 2.0); }
@@ -651,13 +767,13 @@ static void testFuzz()
 static void testCpu()
 {
     using clk = std::chrono::steady_clock;
-    // The busiest setting: 1/32 steps, every gate struck on every step, no restart, both LFOs, tempo 240,
+    // The busiest setting: 1/32 steps, every gate struck on every step, no restart, both LFOs, the melody, tempo 240,
     // short blocks and two keys in each.
     double worst = 0.0;
     for (int kind = 0; kind < 2; ++kind)
     {
         Host h;
-        if (kind == 1) { h.s.step = step32; h.s.gateMode = gateEveryStep; h.s.restart = restartOff; h.bpm = 240.0; h.s.data2 = data2Lfo; h.s.strobe = strobeKeyFreezes; h.s.scale = 12; }
+        if (kind == 1) { h.s.step = step32; h.s.gateMode = gateEveryStep; h.s.restart = restartOff; h.bpm = 240.0; h.s.data2 = data2Lfo; h.s.strobe = strobeKeyFreezes; h.s.scale = 12; h.s.melodyOn = true; h.s.melodyPlays = melodyEveryStep; h.s.melodyRange = 4; }
         const std::vector<InputEvent> ev { { 0, InputEvent::noteOn, 0, 60 }, { 20, InputEvent::noteOff, 0, 60 } };
         const int n = kind == 1 ? 64 : 256;
         const double seconds = 120.0;
@@ -688,6 +804,8 @@ int main()
     testKeys();
     testPassing();
     testNotes();
+    testMelody();
+    testPresets();
     testValues();
     testFuzz();
     testCpu();

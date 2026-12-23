@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0 (milestone 2, built 2026-12-22, not yet tested in Logic)
+
+- **The melody**: one more voice; on every step the chosen CV picks a note of the scale (Lowest, Range), or one of the nine gate notes with
+  Scale Off. When it changes or on every step, on its own channel (2).
+- **Presets**: Init and twelve. They never change Scale, Key, the channels, the CV switches or Keys; opening a project never loads one.
+- Songs made with 0.1.0 sound the same: checked message by message against a frozen copy of the 0.1.0 engine. The control list and the
+  mapper are unchanged.
+- The milestone labels are gone from the panel. The melody's settings are dimmed while it is off, Lowest and Range also with Scale Off.
+
 ## 0.1.0 (milestone 1, finished 2026-12-22)
 
 - Tested in Logic on both Macs (M4 Mac mini and Intel Mac): works, no issues. The test list covered install, notes on the first Play with

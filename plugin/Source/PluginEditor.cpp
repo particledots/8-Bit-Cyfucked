@@ -14,7 +14,7 @@ namespace
                     kData2  { 506, 62, 290, 170, "DATA 2", 522 },   kStrobe { 808, 62, 216, 170, "STROBE", 824 },
                     kReg    { 16, 260, 1008, 108, "8-STAGE REGISTER", 166 },
                     kGates  { 16, 396, 766, 148, "GATES", 32 },     kNotes  { 796, 396, 228, 148, "NOTES", 812 },
-                    kCv     { 16, 572, 766, 156, "CV OUTPUTS", 32 }, kMelody { 796, 572, 228, 156, "MELODY  (milestone 2)", 812 };
+                    kCv     { 16, 572, 766, 156, "CV OUTPUTS", 32 }, kMelody { 796, 572, 228, 156, "MELODY", 812 };
 
     constexpr int kMenuH = 20;
     constexpr float kStageY = 330.0f, kXorX = 700.0f, kXorY = 282.0f, kStrobeX = 916.0f, kClockX = 40.0f;
@@ -162,9 +162,7 @@ CyfPanel::CyfPanel (CyfProcessor& p) : proc (p)
         if (z >= 0 && onZoomChosen) onZoomChosen (z);
     };
     addAndMakeVisible (zoomMenu);
-    laterParts.push_back (&word ("Preset", 18.0f, 31.0f, labelFont(), CyfStyle::text()));
-    laterParts.push_back (&menu (preset, presetNames, 58, 17, 130));
-    laterParts.push_back (&word ("M2", 196.0f, 31.0f, smallFont(), muted()));
+    own (new CyfPresetMenu (param (preset), presetNames), preset, { 58, 17, 130, kMenuH }).onSameAgain = [this] { proc.loadPreset(); };
 
     // ---- clock
     menu (step, stepNames, 84, 80, 96);
@@ -239,20 +237,18 @@ CyfPanel::CyfPanel (CyfProcessor& p) : proc (p)
     }
     number (ccChannel, 752, 713, 22);
 
-    // ---- milestone 2: the melody
-    for (auto* s : { "From", "Plays", "Lowest", "Range" })
-    {
-        const float y = juce::String (s) == "From" ? 622.0f : (juce::String (s) == "Plays" ? 648.0f : (juce::String (s) == "Lowest" ? 674.0f : 700.0f));
-        laterParts.push_back (&word (s, 808.0f, y, labelFont(), CyfStyle::text()));
-    }
-    laterParts.push_back (&own (new CyfLamp (param (melodyOn), -1, 4.0f, false), melodyOn, juce::Rectangle<int> (20, 20).withCentre ({ 814, 594 })));
-    laterParts.push_back (&word ("On", 826.0f, 598.0f, labelFont(), CyfStyle::text()));
-    laterParts.push_back (&menu (melodyFrom, melodyFromNames, 864, 608, 74));
-    laterParts.push_back (&word ("Ch", 950.0f, 622.0f, labelFont(), CyfStyle::text()));
-    laterParts.push_back (&number (melodyChannel, 968, 622, 26));
-    laterParts.push_back (&menu (melodyPlays, melodyPlaysNames, 864, 634, 146));
-    laterParts.push_back (lowestMenu = &menu (melodyLowest, lowestNotes (0), 864, 660, 74));
-    laterParts.push_back (&menu (melodyRange, melodyRangeNames, 864, 686, 146));
+    // ---- melody. Everything but its switch is dimmed while it is off; Lowest and Range also with Scale Off.
+    own (new CyfLamp (param (melodyOn), -1, 4.0f, false), melodyOn, juce::Rectangle<int> (20, 20).withCentre ({ 814, 594 }));
+    melodyParts.push_back (&word ("From", 808.0f, 622.0f, labelFont(), CyfStyle::text()));
+    melodyParts.push_back (&menu (melodyFrom, melodyFromNames, 864, 608, 74));
+    melodyParts.push_back (&word ("Ch", 950.0f, 622.0f, labelFont(), CyfStyle::text()));
+    melodyParts.push_back (&number (melodyChannel, 968, 622, 26));
+    melodyParts.push_back (&word ("Plays", 808.0f, 648.0f, labelFont(), CyfStyle::text()));
+    melodyParts.push_back (&menu (melodyPlays, melodyPlaysNames, 864, 634, 146));
+    melodyScaleParts.push_back (&word ("Lowest", 808.0f, 674.0f, labelFont(), CyfStyle::text()));
+    melodyScaleParts.push_back (lowestMenu = &menu (melodyLowest, lowestNotes (0), 864, 660, 74));
+    melodyScaleParts.push_back (&word ("Range", 808.0f, 700.0f, labelFont(), CyfStyle::text()));
+    melodyScaleParts.push_back (&menu (melodyRange, melodyRangeNames, 864, 686, 146));
 
     updateDims();
     startTimerHz (30);
@@ -264,7 +260,7 @@ CyfPanel::~CyfPanel()
     setLookAndFeel (nullptr);
 }
 
-// A control that does nothing at the moment is dimmed; so is everything that arrives in milestone 2.
+// A control that does nothing at the moment is dimmed.
 void CyfPanel::updateDims()
 {
     const auto s = proc.getReader().read();
@@ -278,7 +274,8 @@ void CyfPanel::updateDims()
     set (strobeKeyParts, s.strobeUsesKey());
     set (keyParts, s.scale != 0);
     set (lengthParts, s.gateMode == cyf::gateEveryStep);
-    set (laterParts, false);
+    set (melodyParts, s.melodyOn);
+    set (melodyScaleParts, s.melodyOn && s.scale != 0);
     dataScopes[0]->setEnabled (s.data1 != cyf::data1Empty);
     dataScopes[1]->setEnabled (s.data2 != cyf::data2Cut);
     if (s.key != shownKey)
@@ -319,17 +316,17 @@ void CyfPanel::paintBackdrop (juce::Graphics& g)
     g.setColour (gold());
     g.fillRect (250.0f, 26.55f, ornamentLeftEnd - 250.0f, 0.9f);
     g.fillRect (ornamentRightStart, 26.55f, 790.0f - ornamentRightStart, 0.9f);
+    label ("Preset", 18.0f, 31.0f);
     label ("Zoom", 912.0f, 31.0f);
 
     // ---- section frames, each with its title set into the top line
     for (const auto& f : { kClock, kData1, kData2, kStrobe, kReg, kGates, kNotes, kCv, kMelody })
     {
-        const float dim = juce::String (f.title).startsWith ("MELODY") ? dimAlpha : 1.0f;
-        g.setColour (gold().withMultipliedAlpha (dim));
+        g.setColour (gold());
         g.drawRoundedRectangle (f.x, f.y, f.w, f.h, 6.0f, 0.9f);
         g.setColour (panel());
         g.fillRect (f.titleX - 6.0f, f.y - 6.0f, widthOf (f.title, sectionFont()) + 12.0f, 12.0f);
-        put (c, g, f.title, sectionFont(), f.titleX, f.y + 4.0f, goldText().withMultipliedAlpha (dim));
+        put (c, g, f.title, sectionFont(), f.titleX, f.y + 4.0f, goldText());
     }
 
     // ---- flow lines. Both data inputs, mixed, into stage 1; each stage into the next; outputs 1 and 8 through the XOR to
@@ -379,6 +376,9 @@ void CyfPanel::paintBackdrop (juce::Graphics& g)
     label ("Gate", 808, 474);
     label ("Velocity", 808, 526);
     label ("Channel", 906, 526);
+
+    // ---- melody
+    label ("On", 826, 598);
 
     // ---- CV outputs
     static const juce::Font nameFont = font (11.5f);

@@ -70,7 +70,7 @@ private:
     CyfClockLamp* clockLamp = nullptr;
     CyfText* place = nullptr;
     CyfMenu* lowestMenu = nullptr;
-    Group lfoParts[2], strobeLfoParts, strobeKeyParts, keyParts, lengthParts, laterParts;
+    Group lfoParts[2], strobeLfoParts, strobeKeyParts, keyParts, lengthParts, melodyParts, melodyScaleParts;
     int shownKey = -1;
 };
 

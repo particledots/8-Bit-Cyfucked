@@ -78,6 +78,16 @@ private:
     juce::ParameterAttachment attachment;
 };
 
+// The Preset menu: choosing the entry already shown loads it again (to undo changes).
+class CyfPresetMenu : public CyfMenu
+{
+public:
+    CyfPresetMenu (juce::RangedAudioParameter& p, const juce::StringArray& items) : CyfMenu (p, items) {}
+    std::function<void()> onSameAgain;
+    void showPopup() override;
+    void chosen (int itemIndex);                            // what picking an entry does
+};
+
 // An on / off lamp bound to a switch, or to one bit of a number (bit >= 0: the start pattern). With words: "on" or "off" under it.
 class CyfLamp : public juce::Component
 {

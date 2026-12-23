@@ -89,14 +89,14 @@ Layout createLayout()
     addInt (l, noteChannel, "Note channel", 1, 16, d.noteChannel);
     for (int i = 0; i < 4; ++i) addBool (l, cvOnIds[i], "CV " + juce::String (i + 1) + " on", true);
     addInt (l, ccChannel, "CC channel", 1, 16, d.ccChannel);
-    // Milestone 2
+    // From 0.2.0
     addBool (l, melodyOn, "Melody on", false);
     addChoice (l, melodyFrom, "Melody from", melodyFromNames, 0);
     addChoice (l, melodyPlays, "Melody plays", melodyPlaysNames, 1);
     addInt (l, melodyLowest, "Melody lowest octave", 0, 6, 3);
     addChoice (l, melodyRange, "Melody range", melodyRangeNames, 1);
     addInt (l, melodyChannel, "Melody channel", 1, 16, 2);
-    // "Meta": it will move other controls. Apple's validator insists that such a control says so.
+    // "Meta": it moves other controls. Apple's validator insists that such a control says so.
     l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { preset, 1 }, "Preset", presetNames, 0,
                                                          juce::AudioParameterChoiceAttributes().withMeta (true)));
     return l;
@@ -116,6 +116,8 @@ Reader::Reader (juce::AudioProcessorValueTreeState& a)
     at (iScale, scale); at (iKey, key); at (iVelocity, velocity); at (iGate, gate); at (iGateLength, gateLength); at (iNoteChannel, noteChannel);
     for (int i = 0; i < 4; ++i) at (iCv1 + i, cvOnIds[i]);
     at (iCcChannel, ccChannel);
+    at (iMelodyOn, melodyOn); at (iMelodyFrom, melodyFrom); at (iMelodyPlays, melodyPlays);
+    at (iMelodyLowest, melodyLowest); at (iMelodyRange, melodyRange); at (iMelodyChannel, melodyChannel);
 }
 
 cyf::Settings Reader::read() const
@@ -141,6 +143,35 @@ cyf::Settings Reader::read() const
     s.noteChannel = get (iNoteChannel);
     for (int i = 0; i < 4; ++i) s.cvOn[i] = v[iCv1 + i]->load() >= 0.5f;
     s.ccChannel = get (iCcChannel);
+    s.melodyOn = v[iMelodyOn]->load() >= 0.5f; s.melodyFrom = get (iMelodyFrom); s.melodyPlays = get (iMelodyPlays);
+    s.melodyLowest = get (iMelodyLowest); s.melodyRange = get (iMelodyRange) + 1; s.melodyChannel = get (iMelodyChannel);
     return s;
+}
+
+void write (juce::AudioProcessorValueTreeState& a, const cyf::Settings& s)
+{
+    auto move = [&a] (const juce::String& id, double value)
+    {
+        auto* p = a.getParameter (id);
+        if (p == nullptr || std::abs ((double) p->convertFrom0to1 (p->getValue()) - value) < 0.01) return;      // the finest control moves in steps of 0.1
+        p->beginChangeGesture();
+        p->setValueNotifyingHost (p->convertTo0to1 ((float) value));
+        p->endChangeGesture();
+    };
+    move (step, s.step); move (restart, s.restart); move (startPattern, s.startPattern);
+    for (int i = 0; i < 2; ++i)
+    {
+        const auto& lfo = i == 0 ? s.lfo1 : s.lfo2;
+        move (source[i], i == 0 ? s.data1 : s.data2);
+        move (shape[i], lfo.shape); move (cycle[i], lfo.steps); move (level[i], lfo.level); move (offset[i], lfo.offset);
+    }
+    move (strobe, s.strobe); move (strobeLength, s.strobeSteps); move (strobeWidth, s.strobeWidth); move (strobeKey, s.strobeKey); move (keys, s.keys);
+    for (int i = 0; i < 9; ++i) { move (noteId (i), s.note[i]); move (onId (i), (s.gatesOn >> i) & 1u); }
+    move (scale, s.scale); move (key, s.key); move (velocity, s.velocity); move (gate, s.gateMode); move (gateLength, s.lengthPercent);
+    move (noteChannel, s.noteChannel);
+    for (int i = 0; i < 4; ++i) move (cvOnIds[i], s.cvOn[i] ? 1 : 0);
+    move (ccChannel, s.ccChannel);
+    move (melodyOn, s.melodyOn ? 1 : 0); move (melodyFrom, s.melodyFrom); move (melodyPlays, s.melodyPlays);
+    move (melodyLowest, s.melodyLowest); move (melodyRange, s.melodyRange - 1); move (melodyChannel, s.melodyChannel);
 }
 }

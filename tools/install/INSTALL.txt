@@ -1,4 +1,4 @@
-8-Bit Cyfucked, version 0.1.0: install and set up
+8-Bit Cyfucked, version 0.2.0: install and set up
 
 INSTALL (once per Mac)
 1. Unzip.
@@ -38,5 +38,8 @@ GOOD TO KNOW
 - The keys you play are data by default and are not heard themselves (see Keys on the panel). A key exactly on a step
   counts for that step.
 - Strobe holds the notes and the CVs; the stages move on underneath.
-- Dimmed controls do nothing with the present settings. Preset and Melody arrive with milestone 2.
+- Preset: Init and twelve presets. They never change Scale, Key, the channels, the CV switches or Keys. Choosing the preset
+  already shown loads it again. Nine Drums is for a drum kit.
+- Melody: on every step a CV picks a note, on MIDI channel 2. A normal instrument in Logic plays it together with the gates.
+- Dimmed controls do nothing with the present settings.
 - Two particledots plugins on one track must be set to different CC channels (they are, unless you change them).

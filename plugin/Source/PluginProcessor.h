@@ -26,10 +26,11 @@ struct CyfDisplay
     std::atomic<unsigned> count { 0 };
 };
 
-class CyfProcessor final : public juce::AudioProcessor
+class CyfProcessor final : public juce::AudioProcessor, private juce::AudioProcessorValueTreeState::Listener, private juce::AsyncUpdater
 {
 public:
     CyfProcessor();
+    ~CyfProcessor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
@@ -63,6 +64,10 @@ public:
     const CyfDisplay& getDisplay() const { return display; }
     const CyfParams::Reader& getReader() const { return reader; }
 
+    // Loads the preset the Preset control names. Also happens by itself whenever that control changes (on the panel or by
+    // automation), but never when a project is opened: then the saved settings count.
+    void loadPreset();
+
     // The panel's zoom (saved with the project). Index into kZooms.
     static constexpr int kNumZooms = 5;
     static constexpr float kZooms[kNumZooms] = { 0.75f, 1.0f, 1.25f, 1.5f, 2.0f };
@@ -78,6 +83,9 @@ public:
 private:
     void process (juce::MidiBuffer& midi, int numSamples, bool bypassed);
     void publish (cyf::Tick barTicks, int step, bool dataKey);
+    void parameterChanged (const juce::String&, float) override;
+    void handleAsyncUpdate() override { loadPreset(); }
+    int presetNow() const { return juce::roundToInt (apvts.getRawParameterValue (CyfParams::preset)->load()); }
 
     juce::AudioProcessorValueTreeState apvts;
     CyfParams::Reader reader { apvts };
@@ -85,7 +93,8 @@ private:
     std::vector<cyf::InputEvent> events;
     std::vector<juce::MidiMessageMetadata> messages;
     juce::MidiBuffer out;
-    std::atomic<bool> pendingReset { false };
+    std::atomic<bool> pendingReset { false }, opening { false };
+    std::atomic<int> presetSeen { 0 };     // the same value once more is not a change
     std::atomic<int> zoom { kDefaultZoom };
     double rate = 48000.0, lastBpm = 120.0, lastCall = -1.0;
     unsigned stepsSeen = 0;

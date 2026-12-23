@@ -5,7 +5,8 @@
 //   2. Projects saved by each earlier version load unchanged.
 //   3. It is a MIDI effect: no audio buses, MIDI in and out, no latency, no tail, 54 controls.
 //   4. The MIDI path: first load makes notes on Play; keys, controllers and sysex pass or stop as Keys says; CC on channel 8.
-//      Every control of milestone 1 is heard, none of milestone 2 is.
+//      Every control is heard. The presets: each loads what it should and leaves Scale, Key and the track's settings alone;
+//      opening a project never loads one.
 //   5. Heavy automation of every control, Stop, reset, bypass, a pause in Logic's calls: no note is left on.
 //   6. The panel at five zooms: the title inside its ornaments (in the drawn pixels), every text fits and none touches
 //      another or a control, no controls overlap, every menu entry fits, every control moves only its own parameter, controls
@@ -18,6 +19,7 @@
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
 #include "Parameters.h"
+#include <cyf/Presets.h>
 
 #include <chrono>
 #include <cstdio>
@@ -39,7 +41,7 @@ static int checks = 0, failures = 0;
     } while (0)
 
 using namespace CyfParams;
-static const char* const kVersions[] = { "0.1.0" };   // every version that shipped a golden list and state
+static const char* const kVersions[] = { "0.1.0", "0.2.0" };   // every version that shipped a golden list and state
 
 static std::vector<juce::RangedAudioParameter*> allParams (CyfProcessor& proc)
 {
@@ -315,9 +317,8 @@ static void testMidiPath()
             same = got[i].pos == want[i].pos && got[i].m.getRawDataSize() == want[i].m.getRawDataSize() && std::memcmp (got[i].m.getRawData(), want[i].m.getRawData(), (size_t) want[i].m.getRawDataSize()) == 0;
         CHECK (same, "%s, %s: messages pass byte for byte, at their place and in order (%d of %d)", keysNames[mode].toRawUTF8(), playing ? "playing" : "stopped", (int) got.size(), (int) want.size());
     }
-    {   // every control of milestone 1 is heard (from settings where it can be); milestone 2's are not
-        const juce::StringArray later { melodyOn, melodyFrom, melodyPlays, melodyLowest, melodyRange, melodyChannel, preset };
-        int silent = 0, early = 0;
+    {   // every control is heard (from settings where it can be)
+        int silent = 0;
         CyfProcessor names;
         for (auto* np : allParams (names))
         {
@@ -328,7 +329,7 @@ static void testMidiPath()
                 setReal (r->proc, source[1], id == source[1] ? 0.0f : 1.0f);               // both LFOs running
                 setReal (r->proc, strobe, id == strobeKey ? 2.0f : 1.0f);
                 setReal (r->proc, scale, 1.0f); setReal (r->proc, gate, 1.0f); setReal (r->proc, startPattern, 255.0f);
-                setReal (r->proc, level[0], 60.0f); setReal (r->proc, level[1], 60.0f);
+                setReal (r->proc, level[0], 60.0f); setReal (r->proc, level[1], 60.0f); setReal (r->proc, melodyOn, 1.0f);
             }
             auto* p = P (b.proc, id);
             p->setValueNotifyingHost (p->getValue() < 0.5f ? 1.0f : 0.0f);
@@ -345,11 +346,74 @@ static void testMidiPath()
                 same = a.last.size() == b.last.size();
                 for (size_t k = 0; same && k < a.last.size(); ++k) same = a.last[k].pos == b.last[k].pos && a.last[k].m.getDescription() == b.last[k].m.getDescription();
             }
-            if (later.contains (id)) { early += same ? 0 : 1; CHECK (same, "%s does nothing yet", id.toRawUTF8()); }
-            else { silent += same ? 1 : 0; CHECK (! same, "%s is heard", id.toRawUTF8()); }
+            silent += same ? 1 : 0; CHECK (! same, "%s is heard", id.toRawUTF8());
         }
-        std::printf ("controls: %d of 47 milestone 1 controls heard, %d milestone 2 controls act early\n", 47 - silent, early);
+        std::printf ("controls: %d of %d heard\n", kNumControls - silent, kNumControls);
     }
+}
+
+static bool sameSettings (const cyf::Settings& a, const cyf::Settings& b)
+{
+    bool same = a.step == b.step && a.restart == b.restart && a.startPattern == b.startPattern && a.data1 == b.data1 && a.data2 == b.data2 && a.lfo1 == b.lfo1 && a.lfo2 == b.lfo2
+                && a.strobe == b.strobe && a.strobeSteps == b.strobeSteps && a.strobeWidth == b.strobeWidth && a.strobeKey == b.strobeKey && a.keys == b.keys && a.gatesOn == b.gatesOn
+                && a.scale == b.scale && a.key == b.key && a.velocity == b.velocity && a.gateMode == b.gateMode && a.lengthPercent == b.lengthPercent && a.noteChannel == b.noteChannel
+                && a.ccChannel == b.ccChannel && a.melodyOn == b.melodyOn && a.melodyFrom == b.melodyFrom && a.melodyPlays == b.melodyPlays && a.melodyLowest == b.melodyLowest
+                && a.melodyRange == b.melodyRange && a.melodyChannel == b.melodyChannel;
+    for (int i = 0; i < 9; ++i) same = same && a.note[i] == b.note[i];
+    for (int i = 0; i < 4; ++i) same = same && a.cvOn[i] == b.cvOn[i];
+    return same;
+}
+
+static void testPresets()
+{
+    namespace presets = cyf::presets;
+    CHECK (presetNames.size() == presets::kNum, "%d presets", presetNames.size());
+    for (int i = 0; i < presets::kNum; ++i) CHECK (presetNames[i] == presets::kNames[i], "preset %d is %s in the menu and in the engine", i, presets::kNames[i]);
+    const juce::StringArray kept { scale, key, keys, noteChannel, melodyChannel, ccChannel, cvOnIds[0], cvOnIds[1], cvOnIds[2], cvOnIds[3] };
+    std::vector<std::vector<float>> all;
+    for (int i = 0; i < presets::kNum; ++i)
+    {
+        CyfProcessor proc;
+        proc.setZoom (3);
+        std::map<juce::String, float> own;
+        setReal (proc, preset, i == 0 ? 1.0f : 0.0f);
+        for (auto* p : allParams (proc)) if (p->paramID != preset) { p->setValueNotifyingHost (goldenValue (p, 5, "0.2.0")); own[p->paramID] = p->getValue(); }
+        const auto mine = proc.getReader().read();
+        setReal (proc, preset, (float) i);
+        std::vector<float> v;
+        for (auto* p : allParams (proc))
+        {
+            if (kept.contains (p->paramID)) CHECK (juce::approximatelyEqual (p->getValue(), own[p->paramID]), "%s leaves %s alone", presets::kNames[i], p->paramID.toRawUTF8());
+            else if (p->paramID != preset) v.push_back (p->getValue());
+        }
+        all.push_back (v);
+        CHECK (juce::roundToInt (realOf (proc, preset)) == i && proc.getZoom() == 3, "the menu names it, the zoom stays");
+        CHECK (sameSettings (proc.getReader().read(), presets::apply (i, mine)), "%s sets every control to exactly what the engine's preset says", presets::kNames[i]);
+        // A change after loading survives saving and reopening: opening never loads the preset, in a fresh plugin or over another preset.
+        setReal (proc, velocity, 11.0f); setReal (proc, noteId (2), 99.0f);
+        juce::MemoryBlock mb; proc.getStateInformation (mb);
+        for (int other = -1; other < presets::kNum; other += 7)
+        {
+            CyfProcessor reopened;
+            if (other >= 0) setReal (reopened, preset, (float) other);
+            reopened.setStateInformation (mb.getData(), (int) mb.getSize());
+            CHECK (sameSettings (reopened.getReader().read(), proc.getReader().read()) && juce::roundToInt (realOf (reopened, preset)) == i, "%s: a changed sound reopens as saved", presets::kNames[i]);
+            setReal (reopened, preset, (float) i);                       // a host repeating the value it already has
+            CHECK (juce::roundToInt (realOf (reopened, velocity)) == 11, "the same value once more loads nothing");
+            setReal (reopened, preset, (float) ((i + 1) % presets::kNum));
+            CHECK (juce::roundToInt (realOf (reopened, noteId (2))) == presets::make ((i + 1) % presets::kNum).note[2], "and the menu still works after opening");
+        }
+        proc.loadPreset();
+        CHECK (juce::roundToInt (realOf (proc, velocity)) == presets::make (i).velocity, "loading it again brings it back");
+    }
+    for (size_t i = 0; i < all.size(); ++i) for (size_t k = i + 1; k < all.size(); ++k) CHECK (all[i] != all[k], "presets %d and %d differ", (int) i, (int) k);
+    { CyfProcessor proc; setReal (proc, velocity, 11.0f); setReal (proc, preset, 0.0f); CHECK (juce::roundToInt (realOf (proc, velocity)) == 11, "a host setting Preset to the Init it already shows changes nothing"); }
+    {   // changed while playing, one after another: nothing left on
+        Runner r; r.playing = true;
+        for (int i = 0; i < 40; ++i) { setReal (r.proc, preset, (float) ((i * 5) % presets::kNum)); r.playTo (r.ppq + 1.3); }
+        r.playing = false; r.block(); CHECK (r.notesOn() == 0, "changing presets while playing leaves nothing on (%d)", r.notesOn());
+    }
+    std::printf ("presets: %d, each loads, leaves Scale, Key and the track's settings alone, and never loads when a project is opened\n", presets::kNum);
 }
 
 // ------------------------------------------------------------------------------------------------ 5. rough treatment
@@ -480,10 +544,11 @@ static void testPanel()
         for (int wideNote : { 25, 126 })
         {
             Runner ww;
+            setReal (ww.proc, preset, 8.0f);                            // first: it moves the others
             setReal (ww.proc, step, (float) cyf::step32); setReal (ww.proc, restart, 5.0f); setReal (ww.proc, scale, 13.0f); setReal (ww.proc, key, 6.0f); setReal (ww.proc, gate, 1.0f);
             setReal (ww.proc, gateLength, 100.0f); setReal (ww.proc, velocity, 127.0f); setReal (ww.proc, noteChannel, 16.0f); setReal (ww.proc, ccChannel, 16.0f); setReal (ww.proc, melodyChannel, 16.0f);
             setReal (ww.proc, source[0], 2.0f); setReal (ww.proc, source[1], 1.0f); setReal (ww.proc, strobe, wideNote == 25 ? 1.0f : 3.0f); setReal (ww.proc, strobeLength, 64.0f); setReal (ww.proc, strobeWidth, 99.0f); setReal (ww.proc, strobeKey, 25.0f);
-            setReal (ww.proc, keys, 1.0f); setReal (ww.proc, preset, 8.0f); setReal (ww.proc, melodyRange, 3.0f);
+            setReal (ww.proc, keys, 1.0f); setReal (ww.proc, melodyOn, 1.0f); setReal (ww.proc, melodyPlays, 1.0f); setReal (ww.proc, melodyRange, 3.0f);
             for (int i = 0; i < 2; ++i) { setReal (ww.proc, shape[i], 3.0f); setReal (ww.proc, cycle[i], 64.0f); setReal (ww.proc, offset[i], -4.9f); }
             for (int i = 0; i < 9; ++i) { setReal (ww.proc, noteId (i), (float) wideNote); setReal (ww.proc, onId (i), 0.0f); }
             ww.beats = 12; ww.unit = 4;
@@ -533,7 +598,6 @@ static void testPanel()
     CHECK (overlaps == 0 && controls.size() == 22 + 14 + 8 + 9 + 4 + 1 + 4 + 6 + 9 + 9 + 3, "no controls overlap (%d of %d)", overlaps, (int) controls.size());
 
     // Every control on the panel moves its own parameter and no other.
-    const juce::StringArray later { melodyOn, melodyFrom, melodyPlays, melodyLowest, melodyRange, melodyChannel, preset };
     const auto params = allParams (proc);
     auto snapshot = [&] { std::vector<float> v; for (auto* p : params) v.push_back (p->getValue()); return v; };
     std::map<juce::String, int> moved;
@@ -541,8 +605,8 @@ static void testPanel()
     {
         const auto id = c->getComponentID().upToFirstOccurrenceOf (":", false, false);
         if (id == "zoom" || id.startsWith ("live ") || id.startsWith ("scope ")) continue;
-        if (later.contains (id)) { CHECK (! c->isEnabled(), "%s is dimmed until milestone 2", id.toRawUTF8()); if (dynamic_cast<CyfMenu*> (c) == nullptr) { const auto b = snapshot(); click (*c, 9.0f, 9.0f); CHECK (b == snapshot(), "and does not move"); } moved[id] = 1; continue; }
-        setReal (proc, source[0], 0.0f); setReal (proc, source[1], 1.0f); setReal (proc, scale, 1.0f); setReal (proc, gate, 1.0f); setReal (proc, strobe, id == strobeKey ? 2.0f : 1.0f);   // all live
+        if (id == preset) { moved[id] = 1; continue; }                 // checked in testPresets and below
+        setReal (proc, source[0], 0.0f); setReal (proc, source[1], 1.0f); setReal (proc, scale, 1.0f); setReal (proc, gate, 1.0f); setReal (proc, strobe, id == strobeKey ? 2.0f : 1.0f); setReal (proc, melodyOn, 1.0f);   // all live
         panel.tick();
         CHECK (c->isEnabled(), "%s is live", id.toRawUTF8());
         const auto before = snapshot();
@@ -577,6 +641,32 @@ static void testPanel()
         CHECK (live (strobeLength) == (v == 1) && live (strobeWidth) == (v == 1) && live (strobeKey) == (v >= 2), "Strobe on %s", strobeNames[v].toRawUTF8());
         if (v < 3) { setReal (proc, source[1], (float) v); for (const char* id : { shape[1], cycle[1], level[1], offset[1] }) CHECK (live (id) == (v == 1), "Data 2 on %s: %s", data2Names[v].toRawUTF8(), id); }
         if (v < 2) { setReal (proc, scale, (float) v); setReal (proc, gate, (float) v); CHECK (live (key) == (v == 1) && live (gateLength) == (v == 1), "Key with a scale, Length in Every step"); }
+    }
+    for (int on = 0; on < 2; ++on) for (int sc = 0; sc < 2; ++sc)
+    {
+        setReal (proc, melodyOn, (float) on); setReal (proc, scale, (float) sc);
+        CHECK (live (melodyOn), "the melody's switch is always live");
+        for (const char* id : { melodyFrom, melodyPlays, melodyChannel }) CHECK (live (id) == (on == 1), "melody %d, scale %d: %s", on, sc, id);
+        for (const char* id : { melodyLowest, melodyRange }) CHECK (live (id) == (on == 1 && sc == 1), "melody %d, scale %d: %s", on, sc, id);
+    }
+    {   // the Preset menu: another entry loads it, the same entry again brings it back
+        auto* m = dynamic_cast<CyfPresetMenu*> (findById (panel, preset));
+        CHECK (m != nullptr && m->isEnabled(), "the Preset menu is live");
+        m->chosen (3);
+        CHECK (proc.getReader().read().melodyOn && proc.getReader().read().velocity == 104 && m->getSelectedItemIndex() == 3, "choosing Bass Cipher loads it");
+        setReal (proc, velocity, 3.0f); m->chosen (3);
+        CHECK (proc.getReader().read().velocity == 104, "choosing it again brings back what was changed");
+        m->chosen (0);
+        cyf::Settings d; const auto now = proc.getReader().read();
+        CHECK (sameSettings (now, cyf::presets::apply (0, now)) && now.velocity == d.velocity && ! now.melodyOn, "Init brings back the defaults");
+    }
+    {   // no trace of the milestones on the panel
+        std::vector<CyfDraw::Drawn> texts;
+        panel.getBackdrop().setBufferedToImage (false);
+        CyfDraw::recorder = &texts; ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f); CyfDraw::recorder = nullptr;
+        panel.getBackdrop().setBufferedToImage (true);
+        int left = 0; for (auto& t : texts) left += t.text.containsIgnoreCase ("milestone") || t.text == "M2" ? 1 : 0;
+        CHECK (left == 0 && texts.size() > 100, "no milestone labels are left (%d)", left);
     }
     {   // and it shows: a dimmed knob's cap is much darker
         auto cap = [&] (float on) { setReal (proc, source[1], on); panel.tick(); auto* k = findById (panel, level[1]); const auto c = k->createComponentSnapshot (k->getLocalBounds(), true, 1.0f).getPixelAt (21, 12); return c.getBrightness() * c.getFloatAlpha(); };
@@ -726,6 +816,14 @@ static void writeSnapshots (const juce::File& dir)
         r.playTo (3.1); r.block (one (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 90))); r.playTo (4.6);
         shoot (r.proc, "panel-keys-100.png");
     }
+    { Runner r; setReal (r.proc, preset, 9.0f); setReal (r.proc, scale, 13.0f); setReal (r.proc, key, 6.0f); r.playTo (6.2); r.proc.setZoom (4); shoot (r.proc, "panel-melody-200.png"); }
+    for (int i = 0; i < cyf::presets::kNum; ++i)
+    {
+        Runner r;
+        setReal (r.proc, preset, (float) i);
+        r.playTo (6.2);
+        shoot (r.proc, "preset-" + presetNames[i].replaceCharacter (' ', '-').toLowerCase() + "-100.png");
+    }
 }
 
 int main (int argc, char** argv)
@@ -743,6 +841,7 @@ int main (int argc, char** argv)
     testOldProjects (goldenDir);
     testFlags();
     testMidiPath();
+    testPresets();
     testAutomation();
     testPanel();
     testLive();

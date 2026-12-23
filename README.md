@@ -6,8 +6,8 @@ Nonlinearcircuits. The module has no firmware; its published build guide was use
 
 In Logic: a MIDI FX slot of a Software Instrument track, **Audio Units > particledots > 8-Bit Cyfucked**.
 
-Status: **version 0.1.0, milestone 1 of 2, finished.** Tested in Logic on 2026-12-22 on both Macs (M4 Mac mini and Intel Mac): everything
-worked, no issues. Milestone 2 (presets and the melody) is not built yet.
+Status: **version 0.2.0, milestone 2 of 2, built; not yet tested in Logic.** 0.1.0 (milestone 1) was tested on 2026-12-22 on both Macs
+(M4 Mac mini and Intel Mac): everything worked, no issues.
 
 ## What it does
 
@@ -34,8 +34,46 @@ knob on the same track. It runs only while Logic plays.
 | Gate | *Held*: a note lasts as long as its gate is high, as on the module. *Every step*: every high gate is struck on every step; Length sets how long. |
 | Velocity, Channel | For all notes. Drag the number. |
 | CV 1 to 4 | Each with its switch and a scope of the last 13 steps. CC channel: drag the number. |
+| Melody: On | One more voice, picked by a CV (see below). Everything else in Melody is dimmed while it is off. |
+| From, Ch | Which CV picks its note; its own MIDI channel (2). |
+| Plays | *When it changes*: a note lasts until the CV picks another. *On every step*: struck on every step. |
+| Lowest, Range | With a Scale: the Key in the lowest octave, and 1 to 4 octaves above it. Dimmed with Scale Off. |
+| Preset | Init and twelve presets (see below). Choosing the one shown loads it again. |
 | Zoom | 75% to 200%, saved with the project. |
-| Preset, Melody | Arrive with milestone 2. |
+
+## The melody
+
+On every step the chosen CV picks one note:
+
+- **With a Scale** 0 V is the Key in the Lowest octave, the CV's most (9.7 V) is Range octaves above it, and the notes of the scale lie
+  evenly between.
+- **With Scale Off** it picks from the nine gate notes, sorted from low to high: 0 V the lowest, 9.7 V the highest. All nine count,
+  also those whose Send is off.
+
+Its note lasts until its next note. It moves on steps only: when a strobe key moves the outputs between two steps, the melody follows on the
+next step. It begins anew at a restart, like the gates, so every stretch repeats exactly. There are no rests: an empty register is 0 V,
+the lowest note. It uses Velocity; Gate and Length are for the gates. A CV whose switch is off still picks notes: the switch is for its CC.
+
+## The presets
+
+They set the clock, sources, start pattern, notes, Send, gate, length, velocity and the melody. They never change Scale, Key, the three
+MIDI channels, the CV switches, Keys or Zoom. Opening a project never loads one: it opens as it was saved.
+
+| Preset | What it is |
+|---|---|
+| Init | Every default (except what presets leave alone). |
+| Slow Drift | Half notes that overlap for bars. |
+| Pluck Code | Short sixteenths from three gates. |
+| Bass Cipher | One low line, picked by CV 1 (melody only). |
+| Strobe Gates | Sixteenths that move for one beat and hold for the next. |
+| Nine Drums | General MIDI drum notes, for a drum kit. |
+| Long Loop | The feedback alone: 63 steps before it repeats, never restarted. |
+| Two Waves | Two LFOs of 10 and 8 steps in eighth triplets, no feedback. |
+| Frozen Chords | One held chord a bar while the stages run on underneath. |
+| Glass Steps | High short notes and a melody from CV 2 among them. |
+| Half Open | Two bars of movement, then two bars held. |
+| Random Walk | A fixed row of 64 random voltages against the feedback. |
+| Solo Line | Only the melody, from CV 3. |
 
 ## The same place plays the same notes
 
@@ -100,7 +138,7 @@ naming the serial output (pin 9 of the CD4094). The feedback transistor's symbol
 part in the list is used, the only one that works there.
 
 **This version's own, not the module's:** Restart and the start pattern; the LFOs (the clock looks at the middle of each step); keys as 5 V;
-a short key between two steps waits for the next one; notes, scales, Every step.
+a short key between two steps waits for the next one; notes, scales, Every step; the melody.
 
 ## Left out
 
@@ -109,7 +147,7 @@ a short key between two steps waits for the next one; notes, scales, Every step.
 
 ## Later (ideas, not built unless asked)
 
-- Nothing yet.
+- Show the melody's note live on the panel (CELLOMATA 1015 does).
 
 ## The panel
 
@@ -123,7 +161,7 @@ changed.
 
 | Folder | What it is |
 |---|---|
-| `engine/` | The engine, plain C++: `Circuit.h` (the module, new), `Engine` (song position, keys, notes, CVs; adapted from CELLOMATA 1015), `Scales.h` (from COMPLICATOR), `CcStream` (from Func Tione, unchanged except the namespace). |
+| `engine/` | The engine, plain C++: `Circuit.h` (the module, new), `Engine` (song position, keys, notes, CVs, melody; adapted from CELLOMATA 1015), `Presets.h` (new presets, built like CELLOMATA 1015's), `Scales.h` (from COMPLICATOR), `CcStream` (from Func Tione, unchanged except the namespace). |
 | `plugin/` | What Logic sees, the control list (`Parameters`) and the panel (`PluginEditor`, `Controls`, `Style`; fonts with their licences). |
 | `check/` | `CyfCheck`: tests the plugin layer without a host; `golden/` holds the control list and a saved state of each version. |
 | `tools/` | The mapper, the shared installer, `INSTALL.txt`. |
@@ -134,11 +172,14 @@ changed.
   circuit calculation made from the parts list (`engine/tests/circuit_solver.h`); the running engine, clock by clock, against a second copy
   of the module built from that calculation and the CD4094's data sheet; the feedback's 63-step loops; the same place plays the same notes for
   260 random settings from 780 random starts, at four block sizes and three sample rates; cycles, jumps, tempo changes; keys on the grid with
-  rounding either way; strobe by key; passing through; Held, Every step, shared notes; the CC values; a stuck-note fuzz; CPU (limit 0.5% of
+  rounding either way; strobe by key; the melody's note for 118,784 combinations against the parts list, and note by note while it plays; every
+  preset plays in every one of 64 bars; passing through; Held, Every step, shared notes; the CC values; a stuck-note fuzz; CPU (limit 0.5% of
   one core at the busiest settings).
+- **Unchanged test**: the engine of today with the melody off against a frozen copy of the 0.1.0 engine (`engine/tests/frozen-0.1.0/`, never
+  edited): 2000 sessions of random settings, keys, jumps and cycles; every message must be identical.
 - **Mapper test**: the real script on the engine's real stream, also chained with the Func Tione, Ogdoad and CELLOMATA mappers in every order.
-- **Plugin-layer check**: golden control list and a saved state of every version; every milestone 1 control is heard and no milestone 2 control
-  is; the MIDI path byte for byte; every control automated at once with stops, jumps, resets and bypass; the panel at five zooms (title in the
+- **Plugin-layer check**: golden control list and a saved state of every version; every control is heard; each preset sets what it should and
+  leaves the rest alone, and opening a project never loads one; the MIDI path byte for byte; every control automated at once with stops, jumps, resets and bypass; the panel at five zooms (title in the
   drawn pixels, every text and menu entry fits, nothing touches or overlaps, every control moves only its own parameter, what does nothing is
   dimmed); the live parts against what the plugin really does; drawing cost. Pictures: artifact **8BitCyfucked-panel-pictures**.
 - **macOS build**: universal, macOS 11 or newer, ad-hoc signed; `auval -v aumi Cphr Pdot` on Apple Silicon and on Intel; pluginval at strictness 5
@@ -147,4 +188,4 @@ changed.
 ## Fixed names
 
 Plugin code `Cphr`, manufacturer `Pdot`, bundle id `com.particledots.eightbitcyfucked`, AU type `aumi`, bundle `EightBitCyfucked`. The 54
-controls (ids, order, ranges, menu lists) are in `check/golden/layout-0.1.0.txt` and never change; new ones are only added at the end.
+controls (ids, order, ranges, menu lists) are in `check/golden/` (one list per version, so far identical) and never change; new ones are only added at the end.

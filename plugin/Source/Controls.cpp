@@ -189,6 +189,27 @@ void CyfMenu::rename (const juce::StringArray& items)
     setSelectedItemIndex (now, juce::dontSendNotification);
 }
 
+void CyfPresetMenu::showPopup()
+{
+    juce::PopupMenu m;
+    for (int i = 0; i < getNumItems(); ++i) m.addItem (i + 1, getItemText (i), true, i == getSelectedItemIndex());
+    m.setLookAndFeel (&getLookAndFeel());
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withItemThatMustBeVisible (getSelectedId())
+                         .withInitiallySelectedItem (getSelectedId()).withMinimumWidth (getWidth()).withMaximumNumColumns (1),
+                     [safe = juce::Component::SafePointer<CyfPresetMenu> (this)] (int result)
+                     {
+                         if (safe == nullptr) return;
+                         safe->hidePopup();
+                         if (result > 0) safe->chosen (result - 1);
+                     });
+}
+
+void CyfPresetMenu::chosen (int i)
+{
+    if (i != getSelectedItemIndex()) setSelectedItemIndex (i, juce::sendNotificationSync);
+    else if (onSameAgain) onSameAgain();
+}
+
 // ------------------------------------------------------------------------------------------------ lamps
 
 CyfLamp::CyfLamp (juce::RangedAudioParameter& p, int b, float r, bool w)

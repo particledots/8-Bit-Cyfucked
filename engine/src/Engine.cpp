@@ -69,6 +69,23 @@ namespace cyf
         return note;
     }
 
+    int melodyPitch (unsigned outputs, const Settings& s)
+    {
+        const double value = cvValue (outputs & 0xFFu, between (0, s.melodyFrom, kCvs - 1));
+        if (s.scale <= 0 || s.scale > scales::kNumScales)
+        {
+            std::array<int, kGates> notes;
+            std::copy (std::begin (s.note), std::end (s.note), notes.begin());
+            std::sort (notes.begin(), notes.end());
+            return between (0, notes[(std::size_t) std::lround (value * (kGates - 1))], 127);
+        }
+        const auto& scale = scales::kScales[s.scale - 1];
+        const int d = (int) std::lround (value * scale.count * between (1, s.melodyRange, 4));
+        int p = 24 + 12 * between (0, s.melodyLowest, 6) + s.key + 12 * (d / scale.count) + scale.notes[(std::size_t) (d % scale.count)];
+        while (p > 127) p -= 12;
+        return std::max (0, p);
+    }
+
     // ------------------------------------------------------------------------------------------------ the place in the song
 
     Engine::Plan Engine::planFor (const Settings& s, Tick bar)
@@ -166,30 +183,40 @@ namespace cyf
 
     void Engine::startNote (int gate, int offset, double off, const Settings& s, Sink& out)
     {
-        endNote (gate, offset, out);
-        auto& v = voices[(std::size_t) gate];
-        const int channel = between (1, s.noteChannel, 16), pitch = quantize (s.note[gate], s.scale, s.key);
+        startVoice (gate, quantize (s.note[gate], s.scale, s.key), s.noteChannel, offset, off, s, out);
+    }
+
+    void Engine::startMelody (int offset, const Settings& s, Sink& out)
+    {
+        if (s.melodyOn) startVoice (kMelodyVoice, melodyPitch (reg.outputs, s), s.melodyChannel, offset, -1.0, s, out);
+    }
+
+    void Engine::startVoice (int voice, int pitch, int wantChannel, int offset, double off, const Settings& s, Sink& out)
+    {
+        endNote (voice, offset, out);
+        auto& v = voices[(std::size_t) voice];
+        const int channel = between (1, wantChannel, 16);
         auto& count = voiceCount[channel][pitch];
-        if (count > 0) out.note (offset, channel, pitch, 0);          // two gates on one note: strike it again
+        if (count > 0) out.note (offset, channel, pitch, 0);          // two voices on one note: strike it again
         ++count;
         v = { true, channel, pitch, off };
         out.note (offset, channel, pitch, between (1, s.velocity, 127));
     }
 
-    void Engine::endNote (int gate, int offset, Sink& out)
+    void Engine::endNote (int voice, int offset, Sink& out)
     {
-        auto& v = voices[(std::size_t) gate];
+        auto& v = voices[(std::size_t) voice];
         if (! v.on) return;
         v.on = false;
         auto& count = voiceCount[v.channel][v.pitch];
         if (count > 0) --count;
-        // Still wanted by another gate, or by a key passed on and held: its own end will come.
+        // Still wanted by another voice, or by a key passed on and held: its own end will come.
         if (count == 0 && ! passedOn[v.channel - 1][v.pitch]) out.note (offset, v.channel, v.pitch, 0);
     }
 
     void Engine::endAll (int offset, Sink& out)
     {
-        for (int i = 0; i < kGates; ++i) endNote (i, offset, out);
+        for (int i = 0; i <= kMelodyVoice; ++i) endNote (i, offset, out);
         gatesNow = 0;
     }
 
@@ -201,7 +228,7 @@ namespace cyf
     }
 
     // The nine gates as they are now become notes. clocked: a step (else strobe moved between two steps). again: every note
-    // begins anew (a restart).
+    // begins anew (a restart). The melody moves on a step only.
     void Engine::sendGates (const Settings& s, int offset, double q, bool clocked, bool again, Sink& out)
     {
         const unsigned gates = reg.gates(), risen = gates & ~gatesNow, on = gates & s.gatesOn;
@@ -212,9 +239,16 @@ namespace cyf
             const auto& v = voices[(std::size_t) i];
             if (v.on && (((on >> i) & 1u) == 0 || again || (clocked && (everyStep || v.off >= 0.0)))) endNote (i, offset, out);
         }
+        if (clocked)                                           // the melody's note, if this step changes it, ends with the others
+        {
+            const auto& m = voices[kMelodyVoice];
+            if (m.on && (! s.melodyOn || again || s.melodyPlays == melodyEveryStep || m.channel != between (1, s.melodyChannel, 16) || m.pitch != melodyPitch (reg.outputs, s)))
+                endNote (kMelodyVoice, offset, out);
+        }
         const double off = everyStep ? q + (double) (nextStep (plan.c, stepShown + 1) - stepShown) * between (1, s.lengthPercent, 100) / 100.0 / kTicks : -1.0;
         for (int i = 0; i < kGates; ++i)
             if (((on >> i) & 1u) != 0 && ! voices[(std::size_t) i].on && (clocked || ((risen >> i) & 1u) != 0)) startNote (i, offset, off, s, out);
+        if (clocked && ! voices[kMelodyVoice].on) startMelody (offset, s, out);
         considerValues (offset);
     }
 
@@ -295,7 +329,7 @@ namespace cyf
     }
 
     // Start, a jump, or the cycle coming round: the register at this place. In Held the notes that would be sounding here
-    // start now, unless the next step is about to arrive.
+    // start now, unless the next step is about to arrive; so does the melody's, in either mode.
     void Engine::jumpTo (const Settings& s, double q, const Segment& g, Sink& out)
     {
         const double t = q * kTicks - kSettle;
@@ -314,10 +348,12 @@ namespace cyf
         curN = n;
         stepShown = st.start + n * plan.c.step;
         ++stepCount;
-        if (s.gateMode == gateHeld && (double) next - t >= (double) kChaseRoom) sendGates (s, offsetOf (q, g), q, true, false, out);
+        const bool room = (double) next - t >= (double) kChaseRoom;
+        if (s.gateMode == gateHeld && room) sendGates (s, offsetOf (q, g), q, true, false, out);
         else
         {
             gatesNow = reg.gates();
+            if (room) startMelody (offsetOf (q, g), s, out);
             considerValues (offsetOf (q, g));
         }
     }
@@ -447,6 +483,7 @@ namespace cyf
         // Switches that act at once
         for (int i = 0; i < kGates; ++i)
             if (((s.gatesOn >> i) & 1u) == 0) endNote (i, 0, out);
+        if (! s.melodyOn) endNote (kMelodyVoice, 0, out);
         const int wantChannel = between (1, s.ccChannel, 16);
         if (wantChannel != ccChannel)
         {

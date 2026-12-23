@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include <cyf/Presets.h>
 
 CyfProcessor::CyfProcessor()
     : AudioProcessor (BusesProperties()),   // a MIDI effect: no audio buses
@@ -8,7 +9,25 @@ CyfProcessor::CyfProcessor()
     events.reserve (4096);
     messages.reserve (4096);
     out.ensureSize (65536);
+    presetSeen = presetNow();
+    apvts.addParameterListener (CyfParams::preset, this);
 }
+
+CyfProcessor::~CyfProcessor()
+{
+    apvts.removeParameterListener (CyfParams::preset, this);
+    cancelPendingUpdate();
+}
+
+void CyfProcessor::parameterChanged (const juce::String&, float value)
+{
+    const int now = juce::roundToInt (value);
+    if (opening.load() || presetSeen.exchange (now) == now) return;
+    if (juce::MessageManager::existsAndIsCurrentThread()) loadPreset();
+    else triggerAsyncUpdate();                               // automation: the controls are moved from the message thread
+}
+
+void CyfProcessor::loadPreset() { CyfParams::write (apvts, cyf::presets::apply (presetNow(), reader.read())); }
 
 bool CyfProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
@@ -153,7 +172,11 @@ void CyfProcessor::setStateInformation (const void* data, int sizeInBytes)
         {
             auto tree = juce::ValueTree::fromXml (*xml);
             if (tree.hasProperty ("zoom")) setZoom ((int) tree["zoom"]);
+            cancelPendingUpdate();
+            opening = true;                                  // the saved settings, not the preset they once came from
             apvts.replaceState (tree);
+            presetSeen = presetNow();
+            opening = false;
         }
 }
 

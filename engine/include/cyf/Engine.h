@@ -14,6 +14,8 @@
 //   - Everything that happens at one instant is worked out before any note is sent, so there are no notes of no length.
 //   - Every note-on is remembered with its channel and pitch and ended from that record, so changing a control can never
 //     leave a note on.
+//   - The melody is one more voice: on every step the chosen CV picks its note. It changes only on a step, lasts until its next
+//     note, and begins anew at a restart, so every stretch repeats exactly.
 
 #pragma once
 
@@ -36,6 +38,7 @@ namespace cyf
     enum StrobeSource { strobeOpen, strobeLfo, strobeKeyOpens, strobeKeyFreezes, kNumStrobeSources };
     enum KeysMode { keysUse, keysUseAndPass, keysPass };
     enum GateMode { gateHeld, gateEveryStep };
+    enum MelodyPlays { melodyEveryStep, melodyOnChange };
 
     Tick stepTicks (int step, Tick barTicks);
     Tick restartTicks (int restart, Tick barTicks);      // 0 = Off
@@ -62,11 +65,17 @@ namespace cyf
         int velocity = 96, gateMode = gateHeld, lengthPercent = 50, noteChannel = 1;
         bool cvOn[kCvs] = { true, true, true, true };
         int ccChannel = kDefaultCcChannel;
+        bool melodyOn = false;
+        int melodyFrom = 0, melodyPlays = melodyOnChange, melodyLowest = 3, melodyRange = 2, melodyChannel = 2;   // CV 1..4 = 0..3; octaves
 
         bool strobeUsesKey() const { return strobe == strobeKeyOpens || strobe == strobeKeyFreezes; }
         bool data1HasLfo() const { return data1 == data1Lfo || data1 == data1LfoAndKeys; }
         bool data1HasKeys() const { return data1 == data1Keys || data1 == data1LfoAndKeys; }
     };
+
+    // The melody's note for these outputs. With a Scale: 0 V is the Key in the lowest octave, the CV's most (9.7 V) is Range
+    // octaves above it, and the notes of the scale lie evenly between. Scale Off: the nine gate notes, lowest to highest.
+    int melodyPitch (unsigned outputs, const Settings&);
 
     // What the host says at the start of an audio block.
     struct Block
@@ -115,6 +124,7 @@ namespace cyf
         bool running() const { return isRunning; }
         const Register& chip() const { return reg; }
         unsigned sounding() const;                       // gates whose note is on
+        int melodyNote() const { return voices[kMelodyVoice].on ? voices[kMelodyVoice].pitch : -1; }
         bool dataKeyDown (const Settings&) const;
         Tick lastStepTick() const { return stepShown; }
         int stepInStretch() const { return (int) curN; }
@@ -161,8 +171,11 @@ namespace cyf
         static double heard (Tick at) { return ((double) at + kSettle) / (double) kTicksPerQuarter; }
 
         static int offsetOf (double q, const Segment&);
+        static constexpr int kMelodyVoice = kGates;
         void startNote (int gate, int offset, double off, const Settings&, Sink&);
-        void endNote (int gate, int offset, Sink&);
+        void startVoice (int voice, int pitch, int wantChannel, int offset, double off, const Settings&, Sink&);
+        void startMelody (int offset, const Settings&, Sink&);
+        void endNote (int voice, int offset, Sink&);
         void endAll (int offset, Sink&);
         void sendGates (const Settings&, int offset, double q, bool clocked, bool again, Sink&);
         void playStep (const Settings&, Tick at, int offset, Sink&);
@@ -185,7 +198,7 @@ namespace cyf
         unsigned stepCount = 0, gatesNow = 0;            // gatesNow: as last sent
 
         // notes
-        std::array<Voice, kGates> voices {};
+        std::array<Voice, kGates + 1> voices {};         // the gates', then the melody's
         std::uint8_t voiceCount[17][128] {};             // our notes on, per channel (1..16) and pitch
         bool passedOn[16][128] {};                       // keys passed on and still down
 
