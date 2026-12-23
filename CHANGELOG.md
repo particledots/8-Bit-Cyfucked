@@ -1,7 +1,13 @@
 # Changelog
 
-## 0.3.0
+## 0.3.0 (finished 2026-12-22)
 
+- Tested in Logic on the Intel Mac: works. The test list covered install; the Line view on opening; Rotary while playing, with the
+  lamps moving clockwise from the top and no break in the music; a note knob and a Send lamp changed in Rotary and showing in Line;
+  Zoom at 75% and at the usual size; and a saved project reopening in Rotary with both changes.
+- Automatic checks (GitHub run 51252866102), none failed: engine test 339,987 checks (Linux, Intel Mac, Apple Silicon), mapper test
+  152, the plugin-layer check; auval passed on macOS 15 (Intel) and macOS 26 (Apple Silicon); pluginval passed at strictness 5 (AU
+  and VST3 on Intel, AU on Apple Silicon); universal binary.
 - **The Rotary view**: a second view of the register, chosen with the lamps Line and Rotary. Eight stage lamps in a ring, the
   serial lamp in the middle, each gate's knob, Send and Playing around it. Saved with the project; projects from before open in Line.
 - No change to the engine, the control list or the mapper. The Line view looks as in 0.2.0, apart from the two new lamps.
