@@ -235,7 +235,7 @@ jobs:
           [ "$(md5 -q $D/Install-Unofficial-Plugin.command)" = "959ac29d9ae17571e61e8dc21870c93e" ] \
             || { echo "::error::PACKAGE: the installer differs from the shared particledots installer"; exit 1; }
           grep -q "THE MAPPER" $D/INSTALL.txt || { echo "::error::PACKAGE: INSTALL.txt has no mapper steps"; exit 1; }
-          codesign --verify --deep --strict $D/EightBitCyfucked.component
+          codesign --verify --deep --strict "./$D/EightBitCyfucked.component"      # ./ because codesign reads a leading digit as a process number
           ditto -c -k --keepParent $D $D.zip
           unzip -Z1 $D.zip | grep -E "Install-Unofficial|INSTALL.txt|Mapper|auval.log|Contents/MacOS/EightBitCyfucked$" | while IFS= read -r line; do echo "::notice::ZIP: $line"; done
 
