@@ -257,6 +257,12 @@ CyfPanel::CyfPanel (CyfProcessor& p) : proc (p)
 
     // ---- melody. Everything but its switch is dimmed while it is off; Lowest and Range also with Scale Off.
     own (new CyfLamp (param (melodyOn), -1, 4.0f, false), melodyOn, juce::Rectangle<int> (20, 20).withCentre ({ 814, 594 }));
+    // The note the melody is holding: a dash and an unlit lamp while it plays none.
+    melodyParts.push_back (&word ("Note", 906.0f, 598.0f, labelFont(), CyfStyle::text()));
+    melodyText = &text ([&d]() -> juce::String { const int m = d.melody.load(); return m < 0 ? juce::String ("-") : CyfParams::noteName (m); }, 964, 598, 46, bigFont(), CyfStyle::text());
+    melodyParts.push_back (melodyText);
+    melodyLamp = &indicator ([&d] { return d.melody.load() >= 0; }, 998.0f, 594.0f, 3.0f, "melody note");
+    melodyParts.push_back (melodyLamp);
     melodyParts.push_back (&word ("From", 808.0f, 622.0f, labelFont(), CyfStyle::text()));
     melodyParts.push_back (&menu (melodyFrom, melodyFromNames, 864, 608, 74));
     melodyParts.push_back (&word ("Ch", 950.0f, 622.0f, labelFont(), CyfStyle::text()));

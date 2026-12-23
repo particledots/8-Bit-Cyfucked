@@ -1,0 +1,54 @@
+0 step v1 | Step | range 0.000..11.000 step 1.000 | default 7.000 | choices 4 bars;2 bars;1 bar;1/2;1/2T;1/4;1/4T;1/8;1/8T;1/16;1/16T;1/32
+1 restart v1 | Restart | range 0.000..6.000 step 1.000 | default 3.000 | choices Off;1 bar;2 bars;4 bars;8 bars;16 bars;32 bars
+2 startPattern v1 | Start pattern | range 0.000..255.000 step 1.000 | default 1.000
+3 data1Source v1 | Data 1 source | range 0.000..3.000 step 1.000 | default 2.000 | choices LFO;Keys;LFO + keys;Empty
+4 data1Shape v1 | Data 1 shape | range 0.000..5.000 step 1.000 | default 1.000 | choices Sine;Triangle;Saw up;Saw down;Square;Random
+5 data1Length v1 | Data 1 length | range 1.000..64.000 step 1.000 | default 5.000
+6 data1Level v1 | Data 1 level | range 0.000..100.000 step 1.000 | default 100.000
+7 data1Offset v1 | Data 1 offset | range -5.000..5.000 step 0.100 | default 0.000
+8 data2Source v1 | Data 2 source | range 0.000..2.000 step 1.000 | default 0.000 | choices Feedback;LFO;Feedback cut
+9 data2Shape v1 | Data 2 shape | range 0.000..5.000 step 1.000 | default 4.000 | choices Sine;Triangle;Saw up;Saw down;Square;Random
+10 data2Length v1 | Data 2 length | range 1.000..64.000 step 1.000 | default 7.000
+11 data2Level v1 | Data 2 level | range 0.000..100.000 step 1.000 | default 100.000
+12 data2Offset v1 | Data 2 offset | range -5.000..5.000 step 0.100 | default 0.000
+13 strobeSource v1 | Strobe source | range 0.000..3.000 step 1.000 | default 0.000 | choices Always open;LFO;Key opens;Key freezes
+14 strobeLength v1 | Strobe length | range 1.000..64.000 step 1.000 | default 8.000
+15 strobeWidth v1 | Strobe open | range 1.000..99.000 step 1.000 | default 50.000
+16 strobeKey v1 | Strobe key | range 0.000..127.000 step 1.000 | default 36.000
+17 keys v1 | Keys you play | range 0.000..2.000 step 1.000 | default 0.000 | choices Used only;Used and heard;Only heard
+18 note1 v1 | Stage 1 note | range 0.000..127.000 step 1.000 | default 48.000
+19 note2 v1 | Stage 2 note | range 0.000..127.000 step 1.000 | default 51.000
+20 note3 v1 | Stage 3 note | range 0.000..127.000 step 1.000 | default 53.000
+21 note4 v1 | Stage 4 note | range 0.000..127.000 step 1.000 | default 55.000
+22 note5 v1 | Stage 5 note | range 0.000..127.000 step 1.000 | default 58.000
+23 note6 v1 | Stage 6 note | range 0.000..127.000 step 1.000 | default 60.000
+24 note7 v1 | Stage 7 note | range 0.000..127.000 step 1.000 | default 63.000
+25 note8 v1 | Stage 8 note | range 0.000..127.000 step 1.000 | default 65.000
+26 note9 v1 | Serial note | range 0.000..127.000 step 1.000 | default 67.000
+27 on1 v1 | Stage 1 on | range 0.000..1.000 step 1.000 | default 1.000 | switch
+28 on2 v1 | Stage 2 on | range 0.000..1.000 step 1.000 | default 1.000 | switch
+29 on3 v1 | Stage 3 on | range 0.000..1.000 step 1.000 | default 1.000 | switch
+30 on4 v1 | Stage 4 on | range 0.000..1.000 step 1.000 | default 1.000 | switch
+31 on5 v1 | Stage 5 on | range 0.000..1.000 step 1.000 | default 1.000 | switch
+32 on6 v1 | Stage 6 on | range 0.000..1.000 step 1.000 | default 1.000 | switch
+33 on7 v1 | Stage 7 on | range 0.000..1.000 step 1.000 | default 1.000 | switch
+34 on8 v1 | Stage 8 on | range 0.000..1.000 step 1.000 | default 1.000 | switch
+35 on9 v1 | Serial on | range 0.000..1.000 step 1.000 | default 1.000 | switch
+36 scale v1 | Scale | range 0.000..28.000 step 1.000 | default 0.000 | choices Off;Major (Ionian);Dorian;Phrygian;Lydian;Mixolydian;Aeolian (Natural Minor);Locrian;Harmonic Minor;Melodic Minor;Harmonic Major;Hungarian Minor;Phrygian Dominant;Double Harmonic (Byzantine);Neapolitan Minor;Neapolitan Major;Enigmatic;Major Pentatonic;Minor Pentatonic;Blues;Hirajoshi;In Sen;Kumoi;Iwato;Whole Tone;Octatonic (Whole-Half);Octatonic (Half-Whole);Prometheus;Chromatic
+37 key v1 | Key | range 0.000..11.000 step 1.000 | default 0.000 | choices C;C#;D;D#;E;F;F#;G;G#;A;A#;B
+38 velocity v1 | Velocity | range 1.000..127.000 step 1.000 | default 96.000
+39 gate v1 | Gate | range 0.000..1.000 step 1.000 | default 0.000 | choices Held (module);Every step
+40 gateLength v1 | Gate length | range 5.000..100.000 step 1.000 | default 50.000
+41 noteChannel v1 | Note channel | range 1.000..16.000 step 1.000 | default 1.000
+42 cv1On v1 | CV 1 on | range 0.000..1.000 step 1.000 | default 1.000 | switch
+43 cv2On v1 | CV 2 on | range 0.000..1.000 step 1.000 | default 1.000 | switch
+44 cv3On v1 | CV 3 on | range 0.000..1.000 step 1.000 | default 1.000 | switch
+45 cv4On v1 | CV 4 on | range 0.000..1.000 step 1.000 | default 1.000 | switch
+46 ccChannel v1 | CC channel | range 1.000..16.000 step 1.000 | default 8.000
+47 melodyOn v1 | Melody on | range 0.000..1.000 step 1.000 | default 0.000 | switch
+48 melodyFrom v1 | Melody from | range 0.000..3.000 step 1.000 | default 0.000 | choices CV 1;CV 2;CV 3;CV 4
+49 melodyPlays v1 | Melody plays | range 0.000..1.000 step 1.000 | default 1.000 | choices On every step;When it changes
+50 melodyLowest v1 | Melody lowest octave | range 0.000..6.000 step 1.000 | default 3.000
+51 melodyRange v1 | Melody range | range 0.000..3.000 step 1.000 | default 1.000 | choices 1 octave;2 octaves;3 octaves;4 octaves
+52 melodyChannel v1 | Melody channel | range 1.000..16.000 step 1.000 | default 2.000
+53 preset v1 | Preset | range 0.000..12.000 step 1.000 | default 0.000 | choices Init;Slow Drift;Pluck Code;Bass Cipher;Strobe Gates;Nine Drums;Long Loop;Two Waves;Frozen Chords;Glass Steps;Half Open;Random Walk;Solo Line

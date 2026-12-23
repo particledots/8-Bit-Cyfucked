@@ -18,6 +18,8 @@
 
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
+
+#include <set>
 #include "Parameters.h"
 #include <cyf/Presets.h>
 
@@ -41,7 +43,7 @@ static int checks = 0, failures = 0;
     } while (0)
 
 using namespace CyfParams;
-static const char* const kVersions[] = { "0.1.0", "0.2.0", "0.3.0" };   // every version that shipped a golden list and state
+static const char* const kVersions[] = { "0.1.0", "0.2.0", "0.3.0", "0.4.0" };   // every version that shipped a golden list and state
 
 static std::vector<juce::RangedAudioParameter*> allParams (CyfProcessor& proc)
 {
@@ -608,7 +610,7 @@ static void testControlsInView (int view)
             ++overlaps; std::printf ("   overlap: %s / %s\n", controls[i]->getName().toRawUTF8(), controls[k]->getName().toRawUTF8());
         }
     }
-    CHECK (overlaps == 0 && controls.size() == 22 + 14 + 8 + 9 + 4 + 1 + 4 + 6 + 9 + 9 + 3 + 2, "no controls overlap (%d of %d)", overlaps, (int) controls.size());
+    CHECK (overlaps == 0 && controls.size() == 22 + 14 + 8 + 9 + 4 + 1 + 4 + 6 + 9 + 9 + 3 + 2 + 1, "no controls overlap (%d of %d)", overlaps, (int) controls.size());
 
     // Every control on the panel moves its own parameter and no other.
     const auto params = allParams (proc);
@@ -823,6 +825,48 @@ static void testLive()
     }
 }
 
+// The melody's note on the panel against the MIDI that really goes out on its channel, in both views.
+static void testLiveMelody()
+{
+    for (int view = 0; view < 2; ++view) for (int plays = 0; plays < 2; ++plays) for (int sc : { 0, 13 })
+    {
+        Runner r;
+        r.proc.setView (view);
+        setReal (r.proc, melodyOn, 1.0f); setReal (r.proc, melodyPlays, (float) plays); setReal (r.proc, scale, (float) sc); setReal (r.proc, melodyChannel, 5.0f);
+        auto ed = open (r.proc);
+        auto& panel = ed->getPanel();
+        panel.tick();
+        CHECK (panel.melodyNoteText() == "-" && ! panel.getMelodyLamp().isLit(), "stopped: no melody note");
+        int held = -1, wrong = 0, shownBlocks = 0;
+        std::set<int> seen;
+        auto step = [&] (bool bypass)
+        {
+            for (const auto& o : r.block ({}, 512, bypass))
+            {
+                if (o.m.getChannel() != 5) continue;
+                if (o.m.isNoteOn()) held = o.m.getNoteNumber();
+                else if (o.m.isNoteOff() && o.m.getNoteNumber() == held) held = -1;
+            }
+            panel.tick();
+            wrong += panel.melodyNoteText() != (held < 0 ? juce::String ("-") : noteName (held));
+            wrong += panel.getMelodyLamp().isLit() != (held >= 0);
+            if (held >= 0) { ++shownBlocks; seen.insert (held); }
+        };
+        r.playing = true;
+        while (r.ppq < 40.0) step (false);
+        CHECK (wrong == 0 && shownBlocks > 1000 && seen.size() > 2, "the panel shows the melody's note (view %d, plays %d, scale %d: %d wrong, %d blocks, %d notes)", view, plays, sc, wrong, shownBlocks, (int) seen.size());
+        r.playing = false; step (false);
+        CHECK (wrong == 0 && held == -1, "Stop: a dash again");
+        r.playing = true; step (false); step (false);
+        CHECK (wrong == 0 && held >= 0, "playing again");
+        step (true);
+        CHECK (wrong == 0 && held == -1, "bypassed: a dash");
+        step (false); step (false);
+        setReal (r.proc, melodyOn, 0.0f); step (false);
+        CHECK (wrong == 0 && held == -1 && ! panel.getMelodyLamp().isEnabled(), "melody off: a dash, dimmed");
+    }
+}
+
 // ------------------------------------------------------------------------------------------------ 8. drawing cost
 
 static void testDrawingCost()
@@ -956,6 +1000,7 @@ int main (int argc, char** argv)
     testAutomation();
     testPanel();
     testLive();
+    testLiveMelody();
     testDrawingCost();
     std::printf ("plugin checks: %d checks, %d failed\n", checks, failures);
     return failures == 0 ? 0 : 1;

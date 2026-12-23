@@ -17,6 +17,7 @@ struct CyfDisplay
 {
     std::atomic<bool> running { false };
     std::atomic<int> gates { 0 }, stages { 0 }, sounding { 0 };      // one bit per gate / stage / note
+    std::atomic<int> melody { -1 };                                  // the melody's note now, -1: none
     std::atomic<bool> strobe { true }, dataKey { false };            // the outputs follow; a data key is down
     std::atomic<int> clock { 0 };                                    // clocks since the last restart
     std::atomic<int> bar { 1 }, step { 1 }, stepsInBar { 8 };        // where the last step was

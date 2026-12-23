@@ -1,4 +1,4 @@
-8-Bit Cyfucked, version 0.3.0: install and set up
+8-Bit Cyfucked, version 0.4.0: install and set up
 
 INSTALL (once per Mac)
 1. Unzip.

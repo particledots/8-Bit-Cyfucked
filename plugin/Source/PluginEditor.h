@@ -34,6 +34,8 @@ public:
     CyfDataScope& getDataScope (int i) { return *dataScopes[(size_t) i]; }
     juce::String placeText() const { return place->shown(); }
     juce::String noteText (int i) const { return noteTexts[(size_t) i]->shown(); }
+    juce::String melodyNoteText() const { return melodyText->shown(); }
+    CyfIndicator& getMelodyLamp() { return *melodyLamp; }
     juce::Array<juce::Rectangle<int>> liveAreas() const;       // everything that can change by itself
     int tick();                                                // what the timer does; returns how many parts were redrawn
     void chooseView (int view);                                // as a click on Line or Rotary
@@ -77,6 +79,8 @@ private:
     CyfText* place = nullptr;
     CyfMenu* lowestMenu = nullptr;
     CyfText* strobeText = nullptr;
+    CyfText* melodyText = nullptr;
+    CyfIndicator* melodyLamp = nullptr;
     std::vector<CyfKnob*> noteKnobs;
     std::vector<CyfLamp*> sendLamps;
     CyfViewLamp* viewLamps[2] {};

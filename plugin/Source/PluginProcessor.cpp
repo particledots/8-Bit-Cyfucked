@@ -134,6 +134,7 @@ void CyfProcessor::publish (cyf::Tick bar, int step, bool dataKey)
     display.strobe.store (chip.strobe);
     display.dataKey.store (dataKey);
     display.sounding.store ((int) engine.sounding());
+    display.melody.store (engine.melodyNote());
     display.clock.store (engine.stepInStretch());
     if (engine.running() && engine.stepsPlayed() != stepsSeen)
     {

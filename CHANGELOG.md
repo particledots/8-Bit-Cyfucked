@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 (built 2026-12-23, not yet tested in Logic)
+
+- **The melody's note, live on the panel**: at the top of the Melody box, with a blue lamp, in both views. A dash when stopped or
+  bypassed; dimmed while the melody is off.
+- No change to the engine, the control list or the mapper.
+- The check compares the panel's note with the melody's MIDI, block by block, in both views.
+
 ## 0.3.0 (finished 2026-12-22)
 
 - Tested in Logic on the Intel Mac: works. The test list covered install; the Line view on opening; Rotary while playing, with the
