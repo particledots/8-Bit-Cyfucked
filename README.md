@@ -6,7 +6,8 @@ Nonlinearcircuits. The module has no firmware; its published build guide was use
 
 In Logic: a MIDI FX slot of a Software Instrument track, **Audio Units > particledots > 8-Bit Cyfucked**.
 
-Status: **version 0.1.0, milestone 1 of 2, waiting for the test in Logic.**
+Status: **version 0.1.0, milestone 1 of 2, finished.** Tested in Logic on 2026-12-22 on both Macs (M4 Mac mini and Intel Mac): everything
+worked, no issues. Milestone 2 (presets and the melody) is not built yet.
 
 ## What it does
 

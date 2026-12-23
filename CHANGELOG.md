@@ -1,6 +1,13 @@
 # Changelog
 
-## 0.1.0 (milestone 1, waiting for the test in Logic)
+## 0.1.0 (milestone 1, finished 2026-12-22)
+
+- Tested in Logic on both Macs (M4 Mac mini and Intel Mac): works, no issues. The test list covered install, notes on the first Play with
+  nothing touched, Stop and the same notes again from bar 1, and zoom and settings coming back with a saved project; on the Intel Mac also
+  strobe by LFO, keys as data, Scale and Every step, and the mapper moving a filter cutoff.
+- Automatic checks (GitHub run 51216874574), none failed: engine test 220,194 checks (Linux, Intel Mac, Apple Silicon), mapper test 152,
+  plugin-layer check 591; auval passed on macOS 15 (Intel) and macOS 26 (Apple Silicon); pluginval passed at strictness 5 (AU and VST3);
+  universal binary.
 
 - First build. AU MIDI effect (type `aumi`) and VST3, no audio buses, no latency. Codes `Cphr` / `Pdot`.
 - **The circuit** of the module's published drawing: the mixed data detector, the CD4094 with strobe, the XOR feedback, nine gates
