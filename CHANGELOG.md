@@ -1,6 +1,13 @@
 # Changelog
 
-## 0.2.0 (milestone 2, built 2026-12-22, not yet tested in Logic)
+## 0.2.0 (milestone 2, finished 2026-12-22)
+
+- Tested in Logic on the Intel Mac: a 0.1.0 project sounds as before; all presets good; Lowest and Range move and widen the melody; a preset
+  leaves Scale and Key alone; a changed control comes back with a saved project. "When it changes" and "On every step" could not be told
+  apart by ear in Solo Line, where they differ on 12 to 36 of 256 steps; that difference is confirmed by the automatic tests only.
+- Automatic checks (GitHub run 51223711903), none failed: engine test 339,987 checks (Linux, Intel Mac, Apple Silicon), about 1.6 million
+  messages identical to 0.1.0, mapper test 152, plugin-layer check 975; auval passed on macOS 15 (Intel) and macOS 26 (Apple Silicon);
+  pluginval passed at strictness 5 (AU and VST3 on Intel, AU on Apple Silicon); universal binary.
 
 - **The melody**: one more voice; on every step the chosen CV picks a note of the scale (Lowest, Range), or one of the nine gate notes with
   Scale Off. When it changes or on every step, on its own channel (2).

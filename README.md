@@ -6,8 +6,9 @@ Nonlinearcircuits. The module has no firmware; its published build guide was use
 
 In Logic: a MIDI FX slot of a Software Instrument track, **Audio Units > particledots > 8-Bit Cyfucked**.
 
-Status: **version 0.2.0, milestone 2 of 2, built; not yet tested in Logic.** 0.1.0 (milestone 1) was tested on 2026-12-22 on both Macs
-(M4 Mac mini and Intel Mac): everything worked, no issues.
+Status: **version 0.2.0, milestone 2 of 2, finished.** Tested in Logic on 2026-12-22 on the Intel Mac: no faults found. The two Plays
+settings of the melody could not be told apart by ear in Solo Line, where they differ on few steps (see "The melody"); that difference is
+confirmed by the automatic tests only. 0.1.0 (milestone 1) was tested the same day on both Macs (M4 Mac mini and Intel Mac): no issues.
 
 ## What it does
 
@@ -52,7 +53,10 @@ On every step the chosen CV picks one note:
 
 Its note lasts until its next note. It moves on steps only: when a strobe key moves the outputs between two steps, the melody follows on the
 next step. It begins anew at a restart, like the gates, so every stretch repeats exactly. There are no rests: an empty register is 0 V,
-the lowest note. It uses Velocity; Gate and Length are for the gates. A CV whose switch is off still picks notes: the switch is for its CC.
+the lowest note. It uses Velocity; Gate and Length are for the gates.
+
+The two Plays settings differ only on steps where the CV picks the same note again. In Solo Line with a seven-note scale that is 12 to 36
+of 256 steps, so they sound nearly alike there. With an empty register it is plain: one long note, or the same note on every step. A CV whose switch is off still picks notes: the switch is for its CC.
 
 ## The presets
 
