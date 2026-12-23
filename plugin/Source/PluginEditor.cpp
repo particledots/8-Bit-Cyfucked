@@ -15,11 +15,25 @@ namespace
                     kReg    { 16, 260, 1008, 108, "8-STAGE REGISTER", 166 },
                     kGates  { 16, 396, 766, 148, "GATES", 32 },     kNotes  { 796, 396, 228, 148, "NOTES", 812 },
                     kCv     { 16, 572, 766, 156, "CV OUTPUTS", 32 }, kMelody { 796, 572, 228, 156, "MELODY", 812 };
+    // The Rotary view: one frame in place of the register and the gates.
+    constexpr Frame kRotary { 16, 260, 766, 284, "ROTARY", 62 };
 
     constexpr int kMenuH = 20;
     constexpr float kStageY = 330.0f, kXorX = 700.0f, kXorY = 282.0f, kStrobeX = 916.0f, kClockX = 40.0f;
     float columnX (int gate) { return gate < 8 ? 122.0f + 70.0f * (float) gate : 700.0f; }
     int cvX (int i) { return 34 + i * 176; }
+
+    // The Rotary view. The ring: stage 1 at the top, then clockwise; the serial lamp in the middle.
+    constexpr float kRingX = 399.0f, kRingY = 403.0f, kRingR = 58.0f;
+    constexpr float kRingXorX = 850.0f, kRingXorY = 311.0f, kRingStrobeX = 970.0f, kRingStrobeY = 313.0f;
+    juce::Point<float> ringAt (int stage, float r)             // stage 0..7
+    {
+        const float a = juce::MathConstants<float>::pi * 0.25f * (float) stage;
+        return { kRingX + r * std::sin (a), kRingY - r * std::cos (a) };
+    }
+    // Where each gate's knob is: out from its stage lamp; the serial's in the top right corner.
+    constexpr int kStation[9][2] = { { 399, 293 }, { 590, 325 }, { 668, 403 }, { 590, 481 }, { 399, 515 },
+                                     { 208, 481 }, { 130, 403 }, { 208, 325 }, { 718, 304 } };
 
     void line (juce::Graphics& g, std::initializer_list<juce::Point<float>> pts, bool arrow, bool dashed = false)
     {
@@ -163,6 +177,10 @@ CyfPanel::CyfPanel (CyfProcessor& p) : proc (p)
     };
     addAndMakeVisible (zoomMenu);
     own (new CyfPresetMenu (param (preset), presetNames), preset, { 58, 17, 130, kMenuH }).onSameAgain = [this] { proc.loadPreset(); };
+    viewLamps[0] = &own (new CyfViewLamp ("Line"), "view line", { 798, 17, 46, kMenuH });
+    viewLamps[1] = &own (new CyfViewLamp ("Rotary"), "view rotary", { 846, 17, 60, kMenuH });
+    viewLamps[0]->onClick = [this] { chooseView (CyfProcessor::kViewLine); };
+    viewLamps[1]->onClick = [this] { chooseView (CyfProcessor::kViewRotary); };
 
     // ---- clock
     menu (step, stepNames, 84, 80, 96);
@@ -203,19 +221,19 @@ CyfPanel::CyfPanel (CyfProcessor& p) : proc (p)
                                       "stage " + juce::String (i + 1)));
     xorLamp = &own (new CyfXor (proc), "live xor", juce::Rectangle<int> (30, 30).withCentre ({ (int) kXorX, (int) kXorY }));
     strobeLamp = &indicator ([&d] { return d.running.load() && d.strobe.load(); }, kStrobeX, kStageY, 4.5f, "strobe");
-    text ([&d]() -> juce::String { return ! d.running.load() ? "stopped" : (d.strobe.load() ? "outputs follow" : "outputs hold"); }, (int) kStrobeX, 352, 90, smallFont(), muted());
+    strobeText = &text ([&d]() -> juce::String { return ! d.running.load() ? "stopped" : (d.strobe.load() ? "outputs follow" : "outputs hold"); }, (int) kStrobeX, 352, 90, smallFont(), muted());
 
     // ---- gates
     for (int i = 0; i < 9; ++i)
     {
         const int x = (int) columnX (i);
-        knob (noteId (i), x, 432, 17);
+        noteKnobs.push_back (&knob (noteId (i), x, 432, 17));
         auto* n = &param (noteId (i));
         auto* sc = &param (scale);
         auto* k = &param (key);
         auto real = [] (juce::RangedAudioParameter* q) { return juce::roundToInt (q->convertFrom0to1 (q->getValue())); };
         noteTexts.push_back (&text ([n, sc, k, real] { return noteName (cyf::quantize (real (n), real (sc), real (k))); }, x, 470, 46, bigFont(), CyfStyle::text()));
-        own (new CyfLamp (param (onId (i)), -1, 4.0f, true), onId (i), { x - 14, 480, 28, 34 });
+        sendLamps.push_back (&own (new CyfLamp (param (onId (i)), -1, 4.0f, true), onId (i), { x - 14, 480, 28, 34 }));
         playing.push_back (&indicator ([&d, i] { return ((d.sounding.load() >> i) & 1) != 0; }, (float) x, 528.0f, 3.0f, "playing " + juce::String (i + 1)));
     }
 
@@ -251,6 +269,7 @@ CyfPanel::CyfPanel (CyfProcessor& p) : proc (p)
     melodyScaleParts.push_back (&menu (melodyRange, melodyRangeNames, 864, 686, 146));
 
     updateDims();
+    layoutView (proc.getView());
     startTimerHz (30);
 }
 
@@ -258,6 +277,39 @@ CyfPanel::~CyfPanel()
 {
     stopTimer();
     setLookAndFeel (nullptr);
+}
+
+// Puts the register's lamps, the nine gates' controls, XOR and strobe where the view has them, and has the fixed artwork
+// drawn anew. Nothing else moves.
+void CyfPanel::layoutView (int view)
+{
+    shownView = view;
+    const bool ring = view == CyfProcessor::kViewRotary;
+    auto centre = [] (juce::Component* c, float x, float y) { c->setCentrePosition (juce::roundToInt (x), juce::roundToInt (y)); };
+    for (int i = 0; i < 9; ++i)
+    {
+        const size_t n = (size_t) i;
+        const int x = (int) columnX (i), sx = kStation[i][0], sy = kStation[i][1];
+        const auto at = i < 8 ? ringAt (i, kRingR) : juce::Point<float> (kRingX, kRingY);
+        centre (stages[n], ring ? at.x : (float) x, ring ? at.y : kStageY);
+        centre (noteKnobs[n], (float) (ring ? sx : x), (float) (ring ? sy : 432));
+        noteTexts[n]->setBounds (ring ? juce::Rectangle<int> (sx + 23, sy - 11, 34, 16) : juce::Rectangle<int> (x - 23, 458, 46, 16));
+        sendLamps[n]->setWords (! ring);
+        sendLamps[n]->setBounds (ring ? juce::Rectangle<int> (sx - 41, sy - 9, 18, 18) : juce::Rectangle<int> (x - 14, 480, 28, 34));
+        centre (playing[n], (float) (ring ? sx + 40 : x), (float) (ring ? sy + 12 : 528));
+    }
+    centre (xorLamp, ring ? kRingXorX : kXorX, ring ? kRingXorY : kXorY);
+    centre (strobeLamp, ring ? kRingStrobeX : kStrobeX, ring ? kRingStrobeY : kStageY);
+    strobeText->setCentrePosition ((int) (ring ? kRingStrobeX : kStrobeX), ring ? 336 : 348);
+    for (int v = 0; v < 2; ++v) viewLamps[v]->setLit (v == view);
+    backdrop.repaint();
+    repaint();
+}
+
+void CyfPanel::chooseView (int view)
+{
+    proc.setView (view);
+    if (proc.getView() != shownView) layoutView (proc.getView());
 }
 
 // A control that does nothing at the moment is dimmed.
@@ -287,6 +339,7 @@ void CyfPanel::updateDims()
 
 int CyfPanel::tick()
 {
+    if (proc.getView() != shownView) layoutView (proc.getView());        // a saved setting was loaded
     updateDims();
     int n = 0;
     for (auto* l : live) n += l->look() ? 1 : 0;
@@ -320,7 +373,11 @@ void CyfPanel::paintBackdrop (juce::Graphics& g)
     label ("Zoom", 912.0f, 31.0f);
 
     // ---- section frames, each with its title set into the top line
-    for (const auto& f : { kClock, kData1, kData2, kStrobe, kReg, kGates, kNotes, kCv, kMelody })
+    const bool ring = shownView == CyfProcessor::kViewRotary;
+    std::vector<Frame> frames { kClock, kData1, kData2, kStrobe, kNotes, kCv, kMelody };
+    if (ring) frames.push_back (kRotary);
+    else { frames.push_back (kReg); frames.push_back (kGates); }
+    for (const auto& f : frames)
     {
         g.setColour (gold());
         g.drawRoundedRectangle (f.x, f.y, f.w, f.h, 6.0f, 0.9f);
@@ -329,19 +386,55 @@ void CyfPanel::paintBackdrop (juce::Graphics& g)
         put (c, g, f.title, sectionFont(), f.titleX, f.y + 4.0f, goldText());
     }
 
-    // ---- flow lines. Both data inputs, mixed, into stage 1; each stage into the next; outputs 1 and 8 through the XOR to
-    // Data 2; the clock and strobe; the gates down to their notes; the register to the CVs, and each CV to the next.
-    line (g, { { 556, 232 }, { 556, 250 }, { 66, 250 }, { 66, kStageY }, { columnX (0) - 18, kStageY } }, true);
-    line (g, { { 350, 232 }, { 350, 250 } }, false);
-    g.fillEllipse (347.4f, 247.4f, 5.2f, 5.2f);
+    // ---- flow lines. Both data inputs, mixed, into stage 1; each stage into the next; the XOR to Data 2; the clock and
+    // strobe; the gates to their notes; the register to the CVs, and each CV to the next. In the Line view outputs 1 and 8
+    // also have their lines to the XOR; in the Rotary view it says so in words.
     line (g, { { kClockX, 232 }, { kClockX, 289 } }, true);
-    line (g, { { columnX (0), kStageY - 15 }, { columnX (0), kXorY }, { kXorX - 13, kXorY } }, true);
-    line (g, { { columnX (7), kStageY - 15 }, { columnX (7), kXorY + 10 }, { kXorX - 9, kXorY + 10 } }, false);
-    line (g, { { kXorX, kXorY - 13 }, { kXorX, 232 } }, true);
-    line (g, { { kStrobeX, 232 }, { kStrobeX, 318 } }, true);
-    for (int i = 0; i < 8; ++i) line (g, { { columnX (i) + 18, kStageY }, { columnX (i + 1) - 18, kStageY } }, true, i == 7);
-    for (int i = 0; i < 9; ++i) line (g, { { columnX (i), 368 }, { columnX (i), 396 } }, true);
-    line (g, { { 72, 368 }, { 72, 380 }, { 8, 380 }, { 8, 636 }, { 16, 636 } }, true);
+    if (! ring)
+    {
+        line (g, { { 556, 232 }, { 556, 250 }, { 66, 250 }, { 66, kStageY }, { columnX (0) - 18, kStageY } }, true);
+        line (g, { { 350, 232 }, { 350, 250 } }, false);
+        g.fillEllipse (347.4f, 247.4f, 5.2f, 5.2f);
+        line (g, { { columnX (0), kStageY - 15 }, { columnX (0), kXorY }, { kXorX - 13, kXorY } }, true);
+        line (g, { { columnX (7), kStageY - 15 }, { columnX (7), kXorY + 10 }, { kXorX - 9, kXorY + 10 } }, false);
+        line (g, { { kXorX, kXorY - 13 }, { kXorX, 232 } }, true);
+        line (g, { { kStrobeX, 232 }, { kStrobeX, 318 } }, true);
+        for (int i = 0; i < 8; ++i) line (g, { { columnX (i) + 18, kStageY }, { columnX (i + 1) - 18, kStageY } }, true, i == 7);
+        for (int i = 0; i < 9; ++i) line (g, { { columnX (i), 368 }, { columnX (i), 396 } }, true);
+        line (g, { { 72, 368 }, { 72, 380 }, { 8, 380 }, { 8, 636 }, { 16, 636 } }, true);
+    }
+    else
+    {
+        line (g, { { 556, 232 }, { 556, 250 }, { 350, 250 }, { 350, ringAt (0, kRingR).y }, { kRingX - 14, ringAt (0, kRingR).y } }, true);
+        line (g, { { 350, 232 }, { 350, 250 } }, false);
+        g.fillEllipse (347.4f, 247.4f, 5.2f, 5.2f);
+        line (g, { { kRingXorX, kRingXorY - 13 }, { kRingXorX, 250 }, { 770, 250 }, { 770, 232 } }, true);
+        line (g, { { kRingStrobeX, 232 }, { kRingStrobeX, kRingStrobeY - 12 } }, true);
+        // from each stage lamp out to its knob
+        line (g, { { 399, 332 }, { 399, 316 } }, false);
+        line (g, { { 449, 353 }, { 477, 325 }, { 546, 325 } }, false);
+        line (g, { { 470, 403 }, { 624, 403 } }, false);
+        line (g, { { 449, 453 }, { 477, 481 }, { 546, 481 } }, false);
+        line (g, { { 399, 474 }, { 399, 492 } }, false);
+        line (g, { { 349, 453 }, { 321, 481 }, { 267, 481 } }, false);
+        line (g, { { 328, 403 }, { 190, 403 } }, false);
+        line (g, { { 349, 353 }, { 321, 325 }, { 267, 325 } }, false);
+        // round the ring, 1 to 8
+        for (int i = 0; i < 7; ++i)
+        {
+            const float from = juce::degreesToRadians (45.0f * (float) i + 14.0f), to = juce::degreesToRadians (45.0f * (float) i + 31.0f);
+            juce::Path arc;
+            arc.addCentredArc (kRingX, kRingY, kRingR, kRingR, 0.0f, from, to, true);
+            g.setColour (gold());
+            g.strokePath (arc, juce::PathStrokeType (1.3f));
+            const juce::Point<float> end (kRingX + kRingR * std::sin (to), kRingY - kRingR * std::cos (to));
+            const juce::Point<float> along (std::cos (to), std::sin (to)), across (-along.y, along.x);
+            juce::Path head;
+            head.addTriangle (end + along * 3.0f, end - along * 3.0f + across * 3.0f, end - along * 3.0f - across * 3.0f);
+            g.fillPath (head);
+        }
+        line (g, { { 72, 544 }, { 72, 558 }, { 8, 558 }, { 8, 636 }, { 16, 636 } }, true);
+    }
     for (int i = 0; i < 3; ++i) line (g, { { (float) cvX (i) + 148, 636 }, { (float) cvX (i) + 174, 636 } }, true);
     line (g, { { (float) cvX (3) + 73, 686 }, { (float) cvX (3) + 73, 698 }, { (float) cvX (0) + 73, 698 }, { (float) cvX (0) + 73, 686 } }, true);
 
@@ -358,20 +451,40 @@ void CyfPanel::paintBackdrop (juce::Graphics& g)
     label ("Keys", 820, 210);
     small ("DATA: the two inputs are mixed", 214, 244, muted());
 
-    // ---- register
+    // ---- register and gates
     small ("clock", kClockX, 320, muted());
-    small ("feedback from 1 and 8", 722, 278, muted(), kLeft);
-    for (int i = 0; i < 9; ++i)
+    if (! ring)
     {
-        g.setColour (gold());
-        g.drawEllipse (columnX (i) - 15.0f, kStageY - 15.0f, 30.0f, 30.0f, 0.9f);
-        small (i == 8 ? juce::String ("SERIAL") : juce::String (i + 1), columnX (i), 360, i == 8 ? goldText() : CyfStyle::text());
+        small ("feedback from 1 and 8", 722, 278, muted(), kLeft);
+        for (int i = 0; i < 9; ++i)
+        {
+            g.setColour (gold());
+            g.drawEllipse (columnX (i) - 15.0f, kStageY - 15.0f, 30.0f, 30.0f, 0.9f);
+            small (i == 8 ? juce::String ("SERIAL") : juce::String (i + 1), columnX (i), 360, i == 8 ? goldText() : CyfStyle::text());
+        }
+        label ("Note", 50, 436, kMid);
+        label ("Send", 50, 494, kMid);
+        label ("Playing", 50, 532, kMid);
+    }
+    else
+    {
+        small ("feedback from", kRingXorX, 340, muted());
+        small ("stages 1 and 8", kRingXorX, 352, muted());
+        for (int i = 0; i < 9; ++i)
+        {
+            const auto at = i < 8 ? ringAt (i, kRingR) : juce::Point<float> (kRingX, kRingY);
+            g.setColour (gold());
+            g.drawEllipse (at.x - 13.0f, at.y - 13.0f, 26.0f, 26.0f, 0.9f);
+            if (i == 8) continue;
+            const auto in = ringAt (i, 33.0f);
+            put (c, g, juce::String (i + 1), tinyFont(), in.x, in.y + 3.0f, CyfStyle::text(), kMid);
+        }
+        put (c, g, "serial", tinyFont(), kRingX, kRingY + 23.0f, goldText(), kMid);
+        small ("SERIAL", (float) kStation[8][0], 338, goldText());
+        small ("middle lamp", (float) kStation[8][0], 350, muted());
     }
 
-    // ---- gates, notes
-    label ("Note", 50, 436, kMid);
-    label ("Send", 50, 494, kMid);
-    label ("Playing", 50, 532, kMid);
+    // ---- notes
     label ("Scale", 808, 422);
     label ("Gate", 808, 474);
     label ("Velocity", 808, 526);

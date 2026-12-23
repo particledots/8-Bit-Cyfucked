@@ -237,6 +237,13 @@ void CyfLamp::mouseDown (const juce::MouseEvent&)
     else         attachment.setValueAsCompleteGesture ((float) (juce::roundToInt (param.convertFrom0to1 (param.getValue())) ^ (1 << bit)));
 }
 
+CyfViewLamp::CyfViewLamp (juce::String w) : word (std::move (w)) {}
+void CyfViewLamp::paint (juce::Graphics& g)
+{
+    CyfDraw::lampFor (*this, g, 8.0f, (float) getHeight() * 0.5f, lit, 3.2f);
+    CyfDraw::put (*this, g, word, CyfDraw::labelFont(), 17.0f, (float) getHeight() * 0.5f + 4.0f, lit ? text() : muted());
+}
+
 CyfIndicator::CyfIndicator (std::function<bool()> s, float r) : source (std::move (s)), radius (r)
 {
     setInterceptsMouseClicks (false, false);

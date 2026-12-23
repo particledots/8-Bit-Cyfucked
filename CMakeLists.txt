@@ -10,7 +10,7 @@ endif()
 
 # The version is the plugin's version in Logic. Raise it with every milestone: macOS and Logic cache a plugin's
 # details and only refresh them when the installed version goes up.
-project(EightBitCyfucked VERSION 0.2.0 LANGUAGES C CXX)
+project(EightBitCyfucked VERSION 0.3.0 LANGUAGES C CXX)
 
 # The name shown in Logic and on the panel. (No colon: Apple's validator would cut the name short there.)
 set(CYF_DISPLAY_NAME "8-Bit Cyfucked")

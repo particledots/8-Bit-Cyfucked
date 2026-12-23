@@ -158,6 +158,7 @@ void CyfProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
     state.setProperty ("zoom", zoom.load(), nullptr);
+    state.setProperty ("view", view.load(), nullptr);
     if (auto xml = state.createXml())
     {
         xml->setAttribute ("pluginVersion", JucePlugin_VersionString);
@@ -172,6 +173,7 @@ void CyfProcessor::setStateInformation (const void* data, int sizeInBytes)
         {
             auto tree = juce::ValueTree::fromXml (*xml);
             if (tree.hasProperty ("zoom")) setZoom ((int) tree["zoom"]);
+            setView (tree.hasProperty ("view") ? (int) tree["view"] : kViewLine);   // projects from before 0.3.0: Line
             cancelPendingUpdate();
             opening = true;                                  // the saved settings, not the preset they once came from
             apvts.replaceState (tree);

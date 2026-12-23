@@ -75,6 +75,11 @@ public:
     int getZoom() const { return zoom.load(); }
     void setZoom (int z) { zoom = juce::jlimit (0, kNumZooms - 1, z); }
 
+    // The panel's view of the register (saved with the project; not a control, so it cannot be automated).
+    static constexpr int kViewLine = 0, kViewRotary = 1;
+    int getView() const { return view.load(); }
+    void setView (int v) { view = juce::jlimit (kViewLine, kViewRotary, v); }
+
     // If Logic stops calling the plugin for this long and then calls again, it starts afresh (a key released while the
     // plugin was not being run can never stay held). Replaceable for the checks.
     static constexpr double kGapMs = 1000.0;
@@ -96,6 +101,7 @@ private:
     std::atomic<bool> pendingReset { false }, opening { false };
     std::atomic<int> presetSeen { 0 };     // the same value once more is not a change
     std::atomic<int> zoom { kDefaultZoom };
+    std::atomic<int> view { kViewLine };
     double rate = 48000.0, lastBpm = 120.0, lastCall = -1.0;
     unsigned stepsSeen = 0;
     CyfDisplay display;

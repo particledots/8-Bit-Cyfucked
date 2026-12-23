@@ -1,6 +1,9 @@
 // The 8-Bit Cyfucked panel. Laid out at 1040 x 744 units like the approved draft (2026-12-22) and scaled to the window by the
 // Zoom menu (75% to 200%).
 //
+// The register has two views, chosen with the lamps Line and Rotary: the eight stages in a row, or in a ring with the serial
+// lamp in the middle (the mock approved on 2026-12-22). Both use the same controls, moved to other places.
+//
 // Drawing is split so the panel stays light to draw:
 //   - the fixed artwork (frames, titles, labels, flow lines) is a child component drawn once into a stored picture (redrawn
 //     only when the window opens or the zoom changes);
@@ -33,6 +36,8 @@ public:
     juce::String noteText (int i) const { return noteTexts[(size_t) i]->shown(); }
     juce::Array<juce::Rectangle<int>> liveAreas() const;       // everything that can change by itself
     int tick();                                                // what the timer does; returns how many parts were redrawn
+    void chooseView (int view);                                // as a click on Line or Rotary
+    int shownViewNow() const { return shownView; }
 
 private:
     struct Backdrop : public juce::Component
@@ -54,6 +59,7 @@ private:
     CyfText& text (std::function<juce::String()>, int cx, int baseline, int w, const juce::Font&, juce::Colour);
     void buildData (int input, int x);
     void updateDims();
+    void layoutView (int view);
     void paintBackdrop (juce::Graphics&);
 
     CyfProcessor& proc;
@@ -70,6 +76,11 @@ private:
     CyfClockLamp* clockLamp = nullptr;
     CyfText* place = nullptr;
     CyfMenu* lowestMenu = nullptr;
+    CyfText* strobeText = nullptr;
+    std::vector<CyfKnob*> noteKnobs;
+    std::vector<CyfLamp*> sendLamps;
+    CyfViewLamp* viewLamps[2] {};
+    int shownView = -1;
     Group lfoParts[2], strobeLfoParts, strobeKeyParts, keyParts, lengthParts, melodyParts, melodyScaleParts;
     int shownKey = -1;
 };

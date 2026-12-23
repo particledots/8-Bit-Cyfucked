@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+- **The Rotary view**: a second view of the register, chosen with the lamps Line and Rotary. Eight stage lamps in a ring, the
+  serial lamp in the middle, each gate's knob, Send and Playing around it. Saved with the project; projects from before open in Line.
+- No change to the engine, the control list or the mapper. The Line view looks as in 0.2.0, apart from the two new lamps.
+- The check now runs the layout, texts, controls, live parts and drawing cost in both views.
+
 ## 0.2.0 (milestone 2, finished 2026-12-22)
 
 - Tested in Logic on the Intel Mac: a 0.1.0 project sounds as before; all presets good; Lowest and Range move and widen the melody; a preset

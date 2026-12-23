@@ -97,13 +97,29 @@ public:
     void enablementChanged() override { repaint(); }
     void mouseDown (const juce::MouseEvent&) override;
     bool isLit() const { return lit; }
+    void setWords (bool w) { if (w != words) { words = w; repaint(); } }
 private:
     juce::RangedAudioParameter& param;
     const int bit;
     const float radius;
-    const bool words;
+    bool words;
     bool lit = false;
     juce::ParameterAttachment attachment;
+};
+
+// One of the two lamps that choose the view of the register: a lamp and its word.
+class CyfViewLamp : public juce::Component
+{
+public:
+    explicit CyfViewLamp (juce::String word);
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override { if (onClick) onClick(); }
+    void setLit (bool on) { if (on != lit) { lit = on; repaint(); } }
+    bool isLit() const { return lit; }
+    std::function<void()> onClick;
+private:
+    const juce::String word;
+    bool lit = false;
 };
 
 // A number to drag up or down (double-click: its default). For velocity and the MIDI channels.

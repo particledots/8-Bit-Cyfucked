@@ -41,7 +41,7 @@ static int checks = 0, failures = 0;
     } while (0)
 
 using namespace CyfParams;
-static const char* const kVersions[] = { "0.1.0", "0.2.0" };   // every version that shipped a golden list and state
+static const char* const kVersions[] = { "0.1.0", "0.2.0", "0.3.0" };   // every version that shipped a golden list and state
 
 static std::vector<juce::RangedAudioParameter*> allParams (CyfProcessor& proc)
 {
@@ -150,6 +150,7 @@ static void testControlList (const juce::File& dir, bool write)
         // the preset first: it moves other controls, which then get their own values
         for (int i = (int) params.size(); --i >= 0;) params[(size_t) i]->setValueNotifyingHost (goldenValue (params[(size_t) i], i, version));
         proc.setZoom (3);
+        proc.setView (CyfProcessor::kViewRotary);
         juce::MemoryBlock mb;
         proc.getStateInformation (mb);
         state.replaceWithText (juce::AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize())->toString(), false, false, "\n");
@@ -185,7 +186,10 @@ static void testOldProjects (const juce::File& dir)
         juce::MemoryBlock mb;
         juce::AudioProcessor::copyXmlToBinary (*xml, mb);
         Runner r;
+        const bool hasView = juce::String (version) != "0.1.0" && juce::String (version) != "0.2.0";
+        r.proc.setView (hasView ? CyfProcessor::kViewLine : CyfProcessor::kViewRotary);   // the opposite of what must come
         r.proc.setStateInformation (mb.getData(), (int) mb.getSize());
+        CHECK (r.proc.getView() == (hasView ? CyfProcessor::kViewRotary : CyfProcessor::kViewLine), "%s: the view it opens in (%d)", version, r.proc.getView());
         auto params = allParams (r.proc);
         int same = 0;
         for (int i = 0; i < kNumControls; ++i)
@@ -475,7 +479,18 @@ static juce::MouseEvent mouse (juce::Component& c, float x, float y, juce::Point
 }
 static void click (juce::Component& c, float x, float y) { const auto e = mouse (c, x, y, { x, y }); c.mouseDown (e); c.mouseUp (e); }
 
+static void testTextsInView (CyfProcessor&, const char*);
 static void testTexts (CyfProcessor& proc, const char* what)
+{
+    for (int view = 0; view < 2; ++view)
+    {
+        const int was = proc.getView();
+        proc.setView (view);
+        testTextsInView (proc, (juce::String (what) + (view == 0 ? ", Line" : ", Rotary")).toRawUTF8());
+        proc.setView (was);
+    }
+}
+static void testTextsInView (CyfProcessor& proc, const char* what)
 {
     auto ed = open (proc);
     auto& panel = ed->getPanel();
@@ -498,7 +513,8 @@ static void testTexts (CyfProcessor& proc, const char* what)
             if (c == &panel.getBackdrop()) continue;
             const bool own = c->getName() == texts[i].where;
             const bool control = dynamic_cast<CyfMenu*> (c) || dynamic_cast<CyfKnob*> (c) || dynamic_cast<CyfLamp*> (c) || dynamic_cast<CyfNumber*> (c)
-                                 || dynamic_cast<CyfDataScope*> (c) || dynamic_cast<CyfCvScope*> (c) || dynamic_cast<CyfXor*> (c) || dynamic_cast<CyfIndicator*> (c) || dynamic_cast<juce::ComboBox*> (c);
+                                 || dynamic_cast<CyfDataScope*> (c) || dynamic_cast<CyfCvScope*> (c) || dynamic_cast<CyfXor*> (c) || dynamic_cast<CyfIndicator*> (c) || dynamic_cast<juce::ComboBox*> (c)
+                                 || dynamic_cast<CyfViewLamp*> (c);
             auto area = c->getBounds().toFloat();
             if (dynamic_cast<CyfKnob*> (c)) area = area.withTrimmedBottom (5.0f);           // the ring is open at the bottom
             if (own && dynamic_cast<CyfText*> (c) == nullptr && dynamic_cast<CyfWord*> (c) == nullptr)
@@ -512,6 +528,126 @@ static void testTexts (CyfProcessor& proc, const char* what)
     CHECK (bad == 0, "%s: every text fits and none touches another or a control (%d problems)", what, bad);
 }
 
+// Line and Rotary: the two lamps, what moves and what does not, saving, and the ring itself.
+static void testViews()
+{
+    CyfProcessor proc;
+    auto ed = open (proc);
+    auto& panel = ed->getPanel();
+    auto bounds = [] (CyfPanel& p) { std::map<juce::String, juce::Rectangle<int>> m; int n = 0; for (auto* c : p.getChildren()) m[juce::String (n++) + " " + c->getName()] = c->getBounds(); return m; };
+    auto values = [&] { std::vector<float> v; for (auto* p : allParams (proc)) v.push_back (p->getValue()); return v; };
+    auto lamp = [&] (const char* id) { return dynamic_cast<CyfViewLamp*> (findById (panel, id)); };
+    CHECK (proc.getView() == CyfProcessor::kViewLine && lamp ("view line")->isLit() && ! lamp ("view rotary")->isLit(), "a new instance shows Line");
+    const auto line = bounds (panel);
+    const auto before = values();
+    click (*lamp ("view rotary"), 9.0f, 9.0f);
+    CHECK (proc.getView() == CyfProcessor::kViewRotary && ! lamp ("view line")->isLit() && lamp ("view rotary")->isLit(), "a click on Rotary shows it");
+    CHECK (before == values(), "choosing a view moves no control");
+    const auto ring = bounds (panel);
+    int moved = 0, wrong = 0;
+    for (const auto& a : line)
+    {
+        if (a.second == ring.at (a.first)) continue;
+        ++moved;
+        const auto name = a.first.fromFirstOccurrenceOf (" ", false, false);
+        const bool may = name.startsWith ("live stage ") || name.startsWith ("live playing ") || name == "live xor" || name == "live strobe" || name == "text"
+                         || (name.startsWith ("note") && name != noteChannel) || (name.startsWith ("on") && name.length() == 3);
+        if (! may) { ++wrong; std::printf ("   moved with the view: %s\n", name.toRawUTF8()); }
+    }
+    // 9 stages, 9 playing, 9 knobs, 9 note names, 9 send lamps, XOR, strobe and its word
+    CHECK (moved == 48 && wrong == 0, "Rotary moves the register's and the gates' parts only (%d moved, %d wrong)", moved, wrong);
+
+    const auto middle = panel.getStage (8).getBounds().getCentre().toFloat();
+    for (int i = 0; i < 8; ++i)
+    {
+        const auto d = panel.getStage (i).getBounds().getCentre().toFloat() - middle;
+        float angle = juce::radiansToDegrees (std::atan2 (d.x, -d.y));
+        if (angle < -1.0f) angle += 360.0f;
+        CHECK (std::abs (d.getDistanceFromOrigin() - 58.0f) < 1.0f && std::abs (angle - 45.0f * (float) i) < 1.0f, "stage %d is %.1f from the serial lamp at %.1f degrees", i + 1, d.getDistanceFromOrigin(), angle);
+    }
+
+    juce::MemoryBlock mb;
+    proc.getStateInformation (mb);
+    CyfProcessor second;
+    second.setStateInformation (mb.getData(), (int) mb.getSize());
+    CHECK (second.getView() == CyfProcessor::kViewRotary, "the view is saved with the project");
+    {
+        auto again = open (second);
+        CHECK (again->getPanel().shownViewNow() == CyfProcessor::kViewRotary && bounds (again->getPanel()) == ring, "the window opens in the saved view");
+    }
+    CyfProcessor third;
+    auto open3 = open (third);
+    third.setStateInformation (mb.getData(), (int) mb.getSize());
+    open3->getPanel().tick();
+    CHECK (open3->getPanel().shownViewNow() == CyfProcessor::kViewRotary && bounds (open3->getPanel()) == ring, "an open window follows a loaded setting");
+
+    click (*lamp ("view line"), 9.0f, 9.0f);
+    CHECK (proc.getView() == CyfProcessor::kViewLine && bounds (panel) == line, "a click on Line brings everything back");
+}
+
+static void testControlsInView (int view)
+{
+    CyfProcessor proc;
+    proc.setView (view);
+    auto ed = open (proc);
+    auto& panel = ed->getPanel();
+    const char* const name = view == 0 ? "Line" : "Rotary";
+
+    // No two controls overlap, and all are inside the panel.
+    std::vector<juce::Component*> controls;
+    for (auto* c : panel.getChildren())
+        if (c->getComponentID().isNotEmpty() && ! c->getComponentID().startsWith ("word ") && c->getComponentID() != "text") controls.push_back (c);
+    int overlaps = 0;
+    for (size_t i = 0; i < controls.size(); ++i)
+    {
+        CHECK (panel.getLocalBounds().contains (controls[i]->getBounds()), "%s is inside the panel", controls[i]->getName().toRawUTF8());
+        for (size_t k = i + 1; k < controls.size(); ++k)
+        {
+            auto a = controls[i]->getBounds(), b = controls[k]->getBounds();
+            if (! a.intersects (b)) continue;
+            ++overlaps; std::printf ("   overlap: %s / %s\n", controls[i]->getName().toRawUTF8(), controls[k]->getName().toRawUTF8());
+        }
+    }
+    CHECK (overlaps == 0 && controls.size() == 22 + 14 + 8 + 9 + 4 + 1 + 4 + 6 + 9 + 9 + 3 + 2, "no controls overlap (%d of %d)", overlaps, (int) controls.size());
+
+    // Every control on the panel moves its own parameter and no other.
+    const auto params = allParams (proc);
+    auto snapshot = [&] { std::vector<float> v; for (auto* p : params) v.push_back (p->getValue()); return v; };
+    std::map<juce::String, int> moved;
+    for (auto* c : controls)
+    {
+        const auto id = c->getComponentID().upToFirstOccurrenceOf (":", false, false);
+        if (id == "zoom" || id.startsWith ("view ") || id.startsWith ("live ") || id.startsWith ("scope ")) continue;
+        if (id == preset) { moved[id] = 1; continue; }                 // checked in testPresets and below
+        setReal (proc, source[0], 0.0f); setReal (proc, source[1], 1.0f); setReal (proc, scale, 1.0f); setReal (proc, gate, 1.0f); setReal (proc, strobe, id == strobeKey ? 2.0f : 1.0f); setReal (proc, melodyOn, 1.0f);   // all live
+        panel.tick();
+        CHECK (c->isEnabled(), "%s is live", id.toRawUTF8());
+        const auto before = snapshot();
+        std::vector<float> after;
+        if (auto* m = dynamic_cast<CyfMenu*> (c)) { m->setSelectedItemIndex (m->getSelectedItemIndex() == 0 ? 1 : 0, juce::sendNotificationSync); after = snapshot(); }
+        else if (auto* k = dynamic_cast<CyfKnob*> (c)) { k->setValue (k->getValue() > k->getMinimum() ? k->getMinimum() : k->getMaximum(), juce::sendNotificationSync); after = snapshot(); }
+        else if (auto* n = dynamic_cast<CyfNumber*> (c))
+        {
+            const int was = juce::roundToInt (realOf (proc, id));
+            n->mouseDown (mouse (*c, 9, 40, { 9, 40 })); n->mouseDrag (mouse (*c, 9, 40 - 5 * 3, { 9, 40 })); after = snapshot(); n->mouseUp (mouse (*c, 9, 25, { 9, 40 }));
+            CHECK (juce::roundToInt (realOf (proc, id)) == was + 3, "%s: a drag of 15 up is 3 more", id.toRawUTF8());
+        }
+        else if (dynamic_cast<CyfLamp*> (c)) { const bool was = static_cast<CyfLamp*> (c)->isLit(); click (*c, 9.0f, 9.0f); after = snapshot(); CHECK (static_cast<CyfLamp*> (c)->isLit() != was, "%s changes over", c->getComponentID().toRawUTF8()); }
+        else { CHECK (false, "unknown control %s", id.toRawUTF8()); continue; }
+        int own = 0, others = 0;
+        for (size_t i = 0; i < params.size(); ++i) if (! juce::approximatelyEqual (before[i], after[i])) (params[i]->paramID == id ? own : others)++;
+        CHECK (own == 1 && others == 0, "%s moves its own parameter only (%d, %d others)", c->getComponentID().toRawUTF8(), own, others);
+        moved[id] += own;
+        if (auto* n = dynamic_cast<CyfNumber*> (c)) { n->mouseDoubleClick (mouse (*c, 9, 9, { 9, 9 })); CHECK (juce::approximatelyEqual (P (proc, id)->getValue(), P (proc, id)->getDefaultValue()), "%s: a double-click brings back its default", id.toRawUTF8()); }
+    }
+    CHECK (proc.getReader().pattern() == (0x01 ^ 0xFF), "the start pattern's eight lamps are its eight bits (%02x)", proc.getReader().pattern());
+    int missing = 0;
+    for (auto* p : params) if (moved[p->paramID] == 0) { ++missing; std::printf ("   not on the panel: %s\n", p->paramID.toRawUTF8()); }
+    CHECK (missing == 0, "all 54 controls are on the panel (%d missing)", missing);
+
+    std::printf ("controls: %d in the %s view, none overlapping\n", (int) controls.size(), name);
+}
+
 static void testPanel()
 {
     using namespace CyfStyle;
@@ -521,6 +657,7 @@ static void testPanel()
     {
         CyfProcessor proc;
         proc.setZoom (z);
+        proc.setView (z % 2);                                      // the header is the same in both
         auto ed = open (proc);
         const float s = CyfProcessor::kZooms[z];
         CHECK (ed != nullptr && ed->getWidth() == juce::roundToInt (panelW * s) && ed->getHeight() == juce::roundToInt (panelH * s), "zoom %.0f%%: window %d x %d", s * 100.0f, ed->getWidth(), ed->getHeight());
@@ -557,6 +694,9 @@ static void testPanel()
         }
     }
 
+    testViews();
+    for (int view = 0; view < 2; ++view) testControlsInView (view);
+
     CyfProcessor proc;
     auto ed = open (proc);
     auto& panel = ed->getPanel();
@@ -579,58 +719,6 @@ static void testPanel()
     setReal (proc, key, 0.0f);
     panel.tick();
     CHECK (tooWide == 0 && menus == 12 * 22, "every entry of the 22 menus fits (%d do not, %d menus)", tooWide, menus / 12);
-
-    // No two controls overlap, and all are inside the panel.
-    std::vector<juce::Component*> controls;
-    for (auto* c : panel.getChildren())
-        if (c->getComponentID().isNotEmpty() && ! c->getComponentID().startsWith ("word ") && c->getComponentID() != "text") controls.push_back (c);
-    int overlaps = 0;
-    for (size_t i = 0; i < controls.size(); ++i)
-    {
-        CHECK (panel.getLocalBounds().contains (controls[i]->getBounds()), "%s is inside the panel", controls[i]->getName().toRawUTF8());
-        for (size_t k = i + 1; k < controls.size(); ++k)
-        {
-            auto a = controls[i]->getBounds(), b = controls[k]->getBounds();
-            if (! a.intersects (b)) continue;
-            ++overlaps; std::printf ("   overlap: %s / %s\n", controls[i]->getName().toRawUTF8(), controls[k]->getName().toRawUTF8());
-        }
-    }
-    CHECK (overlaps == 0 && controls.size() == 22 + 14 + 8 + 9 + 4 + 1 + 4 + 6 + 9 + 9 + 3, "no controls overlap (%d of %d)", overlaps, (int) controls.size());
-
-    // Every control on the panel moves its own parameter and no other.
-    const auto params = allParams (proc);
-    auto snapshot = [&] { std::vector<float> v; for (auto* p : params) v.push_back (p->getValue()); return v; };
-    std::map<juce::String, int> moved;
-    for (auto* c : controls)
-    {
-        const auto id = c->getComponentID().upToFirstOccurrenceOf (":", false, false);
-        if (id == "zoom" || id.startsWith ("live ") || id.startsWith ("scope ")) continue;
-        if (id == preset) { moved[id] = 1; continue; }                 // checked in testPresets and below
-        setReal (proc, source[0], 0.0f); setReal (proc, source[1], 1.0f); setReal (proc, scale, 1.0f); setReal (proc, gate, 1.0f); setReal (proc, strobe, id == strobeKey ? 2.0f : 1.0f); setReal (proc, melodyOn, 1.0f);   // all live
-        panel.tick();
-        CHECK (c->isEnabled(), "%s is live", id.toRawUTF8());
-        const auto before = snapshot();
-        std::vector<float> after;
-        if (auto* m = dynamic_cast<CyfMenu*> (c)) { m->setSelectedItemIndex (m->getSelectedItemIndex() == 0 ? 1 : 0, juce::sendNotificationSync); after = snapshot(); }
-        else if (auto* k = dynamic_cast<CyfKnob*> (c)) { k->setValue (k->getValue() > k->getMinimum() ? k->getMinimum() : k->getMaximum(), juce::sendNotificationSync); after = snapshot(); }
-        else if (auto* n = dynamic_cast<CyfNumber*> (c))
-        {
-            const int was = juce::roundToInt (realOf (proc, id));
-            n->mouseDown (mouse (*c, 9, 40, { 9, 40 })); n->mouseDrag (mouse (*c, 9, 40 - 5 * 3, { 9, 40 })); after = snapshot(); n->mouseUp (mouse (*c, 9, 25, { 9, 40 }));
-            CHECK (juce::roundToInt (realOf (proc, id)) == was + 3, "%s: a drag of 15 up is 3 more", id.toRawUTF8());
-        }
-        else if (dynamic_cast<CyfLamp*> (c)) { const bool was = static_cast<CyfLamp*> (c)->isLit(); click (*c, 9.0f, 9.0f); after = snapshot(); CHECK (static_cast<CyfLamp*> (c)->isLit() != was, "%s changes over", c->getComponentID().toRawUTF8()); }
-        else { CHECK (false, "unknown control %s", id.toRawUTF8()); continue; }
-        int own = 0, others = 0;
-        for (size_t i = 0; i < params.size(); ++i) if (! juce::approximatelyEqual (before[i], after[i])) (params[i]->paramID == id ? own : others)++;
-        CHECK (own == 1 && others == 0, "%s moves its own parameter only (%d, %d others)", c->getComponentID().toRawUTF8(), own, others);
-        moved[id] += own;
-        if (auto* n = dynamic_cast<CyfNumber*> (c)) { n->mouseDoubleClick (mouse (*c, 9, 9, { 9, 9 })); CHECK (juce::approximatelyEqual (P (proc, id)->getValue(), P (proc, id)->getDefaultValue()), "%s: a double-click brings back its default", id.toRawUTF8()); }
-    }
-    CHECK (proc.getReader().pattern() == (0x01 ^ 0xFF), "the start pattern's eight lamps are its eight bits (%02x)", proc.getReader().pattern());
-    int missing = 0;
-    for (auto* p : params) if (moved[p->paramID] == 0) { ++missing; std::printf ("   not on the panel: %s\n", p->paramID.toRawUTF8()); }
-    CHECK (missing == 0, "all 54 controls are on the panel (%d missing)", missing);
 
     // Dimming: a control is live exactly when it does something.
     auto live = [&] (const char* id) { panel.tick(); return findById (panel, id)->isEnabled(); };
@@ -683,9 +771,10 @@ static void testPanel()
 
 static void testLive()
 {
-    for (int kind = 0; kind < 3; ++kind)
+    for (int view = 0; view < 2; ++view) for (int kind = 0; kind < 3; ++kind)
     {
         Runner r;
+        r.proc.setView (view);
         if (kind == 1) { setReal (r.proc, strobe, 1.0f); setReal (r.proc, source[1], 1.0f); }
         if (kind == 2) { setReal (r.proc, strobe, 3.0f); setReal (r.proc, source[0], 1.0f); setReal (r.proc, scale, 13.0f); }
         auto ed = open (r.proc);
@@ -740,8 +829,9 @@ static void testDrawingCost()
 {
     Runner r;
     r.playTo (6.2);
-    for (int z : { 1, 4 })
+    for (int view = 0; view < 2; ++view) for (int z : { 1, 4 })
     {
+        r.proc.setView (view);
         r.proc.setZoom (z);
         auto ed = open (r.proc);
         const float s = CyfProcessor::kZooms[z];
@@ -768,7 +858,7 @@ static void testDrawingCost()
         backdrop.setBufferedToImage (true);
         timeIt (true, 3);
         const double tick = timeIt (true, 60);
-        std::printf ("drawing at zoom %.0f%%: live update with everything changed %.2f ms, whole panel %.2f ms\n", s * 100.0f, tick, whole);
+        std::printf ("drawing at zoom %.0f%% (view %d): live update with everything changed %.2f ms, whole panel %.2f ms\n", s * 100.0f, view, tick, whole);
         CHECK (tick < 0.5 * whole, "zoom %.0f%%: the live update (%.2f ms) is much lighter than drawing the whole panel (%.2f ms)", s * 100.0f, tick, whole);
         CHECK (tick < 8.0, "zoom %.0f%%: the live update takes %.2f ms", s * 100.0f, tick);
     }
@@ -817,6 +907,27 @@ static void writeSnapshots (const juce::File& dir)
         shoot (r.proc, "panel-keys-100.png");
     }
     { Runner r; setReal (r.proc, preset, 9.0f); setReal (r.proc, scale, 13.0f); setReal (r.proc, key, 6.0f); r.playTo (6.2); r.proc.setZoom (4); shoot (r.proc, "panel-melody-200.png"); }
+    {
+        Runner r;
+        r.proc.setView (CyfProcessor::kViewRotary);
+        shoot (r.proc, "rotary-first-load-100.png");
+        r.playTo (6.2);
+        for (int z = 0; z < CyfProcessor::kNumZooms; ++z)
+        {
+            r.proc.setZoom (z);
+            shoot (r.proc, "rotary-playing-" + juce::String (juce::roundToInt (CyfProcessor::kZooms[z] * 100.0f)) + ".png");
+        }
+    }
+    {
+        Runner r;
+        r.proc.setView (CyfProcessor::kViewRotary);
+        setReal (r.proc, preset, 9.0f); setReal (r.proc, scale, 13.0f); setReal (r.proc, key, 6.0f);
+        setReal (r.proc, strobe, 1.0f); setReal (r.proc, strobeLength, 6.0f);
+        for (int i : { 0, 5, 8 }) setReal (r.proc, onId (i), 0.0f);
+        r.proc.setZoom (4);
+        r.playTo (5.1);
+        shoot (r.proc, "rotary-other-settings-200.png");
+    }
     for (int i = 0; i < cyf::presets::kNum; ++i)
     {
         Runner r;

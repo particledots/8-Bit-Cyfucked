@@ -6,7 +6,7 @@ Nonlinearcircuits. The module has no firmware; its published build guide was use
 
 In Logic: a MIDI FX slot of a Software Instrument track, **Audio Units > particledots > 8-Bit Cyfucked**.
 
-Status: **version 0.2.0, milestone 2 of 2, finished.** Tested in Logic on 2026-12-22 on the Intel Mac: no faults found. The two Plays
+Status: **version 0.3.0 (the Rotary view), built, not yet tested in Logic.** Version 0.2.0, milestone 2 of 2, is finished: tested in Logic on 2026-12-22 on the Intel Mac: no faults found. The two Plays
 settings of the melody could not be told apart by ear in Solo Line, where they differ on few steps (see "The melody"); that difference is
 confirmed by the automatic tests only. 0.1.0 (milestone 1) was tested the same day on both Macs (M4 Mac mini and Intel Mac): no issues.
 
@@ -41,6 +41,19 @@ knob on the same track. It runs only while Logic plays.
 | Lowest, Range | With a Scale: the Key in the lowest octave, and 1 to 4 octaves above it. Dimmed with Scale Off. |
 | Preset | Init and twelve presets (see below). Choosing the one shown loads it again. |
 | Zoom | 75% to 200%, saved with the project. |
+
+## Line and Rotary
+
+Two lamps at the top right choose how the register is shown. **Line** is the eight stages in a row, with the gates under them.
+**Rotary** is the eight stage lamps in a ring, stage 1 at the top and then clockwise, with the serial lamp in the middle, as the
+module has its lamps. Each stage's note knob stands out from its lamp: the lamp left of the knob is Send, the small one under
+the note name is Playing. The serial note is in the top right corner. XOR and strobe stand to the right of the ring.
+
+The view is saved with the project, like the zoom; it is not a control and cannot be automated. New instances and projects from
+before 0.3.0 open in Line. Nothing about the sound, the controls or the mapper changes.
+
+The module's panel prints no stage numbers. The order comes from the board drawing on page 4 of the build guide, taken as seen
+from behind (its sockets are mirrored against the front panel), which runs clockwise from the front.
 
 ## The melody
 
