@@ -1,0 +1,311 @@
+name: Build 8-Bit Cyfucked
+
+# Runs automatically every time code is pushed, and can also be started by hand from the Actions tab ("Run workflow").
+# Every job is a hard gate: engine test, mapper test, plugin-layer check, the macOS build with Apple's auval and
+# pluginval on an Intel Mac, and both validators once more on an Apple Silicon Mac.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  engine-test:
+    name: Engine self-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run the engine test
+        run: |
+          set +e
+          ( cmake -S . -B build-test -DCYF_BUILD_PLUGIN=OFF -DCMAKE_BUILD_TYPE=Release \
+            && cmake --build build-test -j 4 \
+            && ctest --test-dir build-test -R engine --output-on-failure -V ) > engine-test.log 2>&1
+          code=$?
+          tail -n 40 engine-test.log
+          # Results are also written as annotations (shown on the run page and readable through the API).
+          if [ $code -ne 0 ]; then
+            echo "::error::ENGINE-TEST: failed (exit code $code)"
+            grep -E "error|FAIL|engine tests:" engine-test.log | head -15 | while IFS= read -r line; do echo "::error::ENGINE-TEST: $line"; done
+            exit 1
+          fi
+          for what in 'engine tests:' 'circuit:' 'against the module:' 'same place' 'stuck-note fuzz' 'defaults:'; do echo "::notice::ENGINE-TEST: $(grep -h "$what" engine-test.log | head -n 1 | sed 's/^[0-9]*: //')"; done
+          grep -ho 'CPU: .*' engine-test.log | while IFS= read -r line; do echo "::notice::$line"; done
+
+  mapper-test:
+    name: Mapper test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the real mapper script on the engine's real MIDI stream
+        run: |
+          set +e
+          ( cmake -S . -B build-test -DCYF_BUILD_PLUGIN=OFF -DCMAKE_BUILD_TYPE=Release \
+            && cmake --build build-test --target cyf_ccdump -j 4 \
+            && ctest --test-dir build-test -R mapper --output-on-failure -V ) > mapper-test.log 2>&1
+          code=$?
+          tail -n 30 mapper-test.log
+          if [ $code -ne 0 ] || ! grep -q "mapper tests: .* checks passed" mapper-test.log; then
+            echo "::error::MAPPER-TEST: failed (exit code $code)"
+            grep -E "error|FAIL|mapper tests:" mapper-test.log | head -15 | while IFS= read -r line; do echo "::error::MAPPER-TEST: $line"; done
+            exit 1
+          fi
+          echo "::notice::MAPPER-TEST: $(grep -h 'mapper tests:' mapper-test.log | head -n 1)"
+
+  plugin-check:
+    name: Plugin-layer check (no host)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run CyfCheck
+        run: |
+          set +e
+          ( sudo apt-get update \
+            && sudo apt-get install -y libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev \
+                 libfreetype-dev libfontconfig1-dev libgl1-mesa-dev \
+            && cmake -S . -B build-check -DCYF_BUILD_PLUGIN=OFF -DCYF_BUILD_TESTS=OFF -DCYF_BUILD_CHECK=ON -DCMAKE_BUILD_TYPE=Release \
+            && cmake --build build-check --target CyfCheck -j 4 \
+            && BIN=$(find build-check -type f -name CyfCheck -perm -u+x | head -n 1) \
+            && echo "running $BIN" && "$BIN" ) > plugin-check.log 2>&1
+          code=$?
+          tail -n 30 plugin-check.log
+          if [ $code -ne 0 ]; then
+            echo "::error::PLUGIN-CHECK: failed (exit code $code)"
+            grep -E "error|FAIL|plugin checks:" plugin-check.log | head -15 | while IFS= read -r line; do echo "::error::PLUGIN-CHECK: $line"; done
+            exit 1
+          fi
+          grep -hE 'plugin checks:|control list:|old projects:|controls:|automation:|drawing at|title at' plugin-check.log | while IFS= read -r line; do echo "::notice::PLUGIN-CHECK: $line"; done
+          BIN=$(find build-check -type f -name CyfCheck -perm -u+x | head -n 1)
+          "$BIN" --snapshot panel-pictures > /dev/null 2>&1 || { echo "::error::PLUGIN-CHECK: could not draw the panel pictures"; exit 1; }
+
+      - name: Upload the panel pictures
+        uses: actions/upload-artifact@v4
+        with:
+          name: 8BitCyfucked-panel-pictures
+          path: panel-pictures/*.png
+          if-no-files-found: error
+
+  build-macos:
+    name: Build AU + VST3 (macOS)
+    # An Intel Mac builds for both processors. (Apple Silicon runners are often scarce; they only run the short check below.)
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: |
+          set +e
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCYF_BUILD_TESTS=ON > configure.log 2>&1; code=$?
+          tail -n 20 configure.log
+          if [ $code -ne 0 ]; then
+            echo "::error::CONFIGURE: failed (exit code $code)"
+            grep -iE "error" configure.log | head -10 | while IFS= read -r line; do echo "::error::CONFIGURE: $line"; done
+            exit 1
+          fi
+
+      - name: Build AU and VST3
+        run: |
+          set +e
+          cmake --build build --config Release --target EightBitCyfucked_AU EightBitCyfucked_VST3 cyf_engine_test -j 4 > build.log 2>&1; code=$?
+          tail -n 30 build.log
+          if [ $code -ne 0 ]; then
+            echo "::error::BUILD: failed (exit code $code)"
+            grep -E "error:|Error " build.log | head -15 | while IFS= read -r line; do echo "::error::BUILD: $line"; done
+            exit 1
+          fi
+          echo "::notice::BUILD: AU and VST3 compiled"
+
+      - name: Engine self-test on Intel
+        run: |
+          set +e
+          "$(find build -type f -name cyf_engine_test -perm -u+x | head -n 1)" > engine-mac.log 2>&1; code=$?
+          tail -n 12 engine-mac.log
+          if [ $code -ne 0 ]; then echo "::error::ENGINE-TEST (Intel Mac): $(grep -hE 'FAIL|engine tests:' engine-mac.log | head -n 3 | tr '\n' ' ')"; exit 1; fi
+          echo "::notice::ENGINE-TEST (Intel Mac): $(grep -h 'engine tests:' engine-mac.log)"
+
+      - name: Locate the built plugins
+        id: find
+        run: |
+          AU=$(find build -type d -name "EightBitCyfucked.component" | head -n 1)
+          VST3=$(find build -type d -name "EightBitCyfucked.vst3" | head -n 1)
+          test -n "$AU"   || { echo "::error::AU bundle not found";   exit 1; }
+          test -n "$VST3" || { echo "::error::VST3 bundle not found"; exit 1; }
+          echo "au=$AU"     >> "$GITHUB_OUTPUT"
+          echo "vst3=$VST3" >> "$GITHUB_OUTPUT"
+
+      - name: Check the build is universal (Apple Silicon + Intel) and runs on macOS 11
+        run: |
+          for f in "${{ steps.find.outputs.au }}" "${{ steps.find.outputs.vst3 }}"; do
+            A=$(lipo -archs "$f/Contents/MacOS/EightBitCyfucked")
+            echo "$A" | grep -q x86_64 && echo "$A" | grep -q arm64 || { echo "::error::UNIVERSAL: $f has only: $A"; exit 1; }
+            for arch in x86_64 arm64; do
+              M=$(vtool -arch $arch -show-build "$f/Contents/MacOS/EightBitCyfucked" | awk '/minos|version 1/ {print $2; exit}')
+              [ "$M" = "11.0" ] || { echo "::error::UNIVERSAL: $f $arch needs macOS $M"; exit 1; }
+            done
+          done
+          echo "::notice::UNIVERSAL: Apple Silicon and Intel, macOS 11 or newer"
+
+      - name: Sign (ad-hoc, so Apple Silicon Macs will load it)
+        run: |
+          for f in "${{ steps.find.outputs.au }}" "${{ steps.find.outputs.vst3 }}"; do
+            codesign --force --deep --sign - "$f"
+            codesign --verify --deep --strict --verbose=2 "$f"
+          done
+
+      # A hard gate: if Apple's validator does not accept the plugin, the build is red.
+      - name: Apple's AU validator (auval)
+        run: |
+          set +e
+          mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
+          cp -R "${{ steps.find.outputs.au }}" "$HOME/Library/Audio/Plug-Ins/Components/"
+          killall -9 AudioComponentRegistrar 2>/dev/null
+          sleep 3
+          auval -v aumi Cphr Pdot > auval.log 2>&1; code=$?
+          tail -n 20 auval.log
+          if grep -q "AU VALIDATION SUCCEEDED" auval.log; then
+            echo "::notice::AUVAL: AU VALIDATION SUCCEEDED on macOS $(sw_vers -productVersion), $(uname -m)"
+          else
+            echo "::error::AUVAL: did not succeed (auval exit code $code)"
+            grep -iE "fail|error|cannot|not found" auval.log | head -8 | while IFS= read -r line; do echo "::error::AUVAL: $line"; done
+            exit 1
+          fi
+
+      # What macOS and Apple's validator read as the plugin's name and maker (Logic's menu comes from these).
+      - name: The name macOS reads
+        run: |
+          set +e
+          WANT=$(sed -n 's/^set(CYF_DISPLAY_NAME "\(.*\)")$/\1/p' CMakeLists.txt)
+          PLIST=$(/usr/libexec/PlistBuddy -c "Print :AudioComponents:0:name" "${{ steps.find.outputs.au }}/Contents/Info.plist")
+          cat > name.swift <<'SWIFT'
+          import AVFoundation
+          func code(_ s: String) -> OSType { return s.utf8.reduce(0) { ($0 << 8) | OSType($1) } }
+          let d = AudioComponentDescription(componentType: code("aumi"), componentSubType: code("Cphr"),
+                                            componentManufacturer: code("Pdot"), componentFlags: 0, componentFlagsMask: 0)
+          let found = AVAudioUnitComponentManager.shared().components(matching: d)
+          if let c = found.first { print("\(c.manufacturerName)|\(c.name)") } else { print("not found") }
+          SWIFT
+          GOT=$(swift name.swift 2>&1 | tail -n 1)
+          AUNAME=$(sed -n 's/^AudioUnit Name: //p' auval.log | head -n 1)
+          echo "::notice::NAME: Info.plist '$PLIST'; macOS reads '$GOT'; auval reads '$AUNAME'"
+          if [ "$PLIST" != "particledots: $WANT" ] || [ "$GOT" != "particledots|$WANT" ] || [ "$AUNAME" != "$WANT" ]; then
+            echo "::error::NAME: expected maker 'particledots' and name '$WANT'"
+            exit 1
+          fi
+
+      # pluginval (Tracktion's open-source plugin validator) checks the AU and the VST3 the way hosts use them. Also a
+      # hard gate.
+      - name: pluginval (AU and VST3)
+        timeout-minutes: 20
+        run: |
+          set +e
+          for try in 1 2 3; do
+            curl -fsSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip && unzip -q -o pluginval.zip -d pluginval-bin && break
+            sleep 10
+          done
+          PV="$(find pluginval-bin -type f -name pluginval -perm -u+x | head -n 1)"
+          test -n "$PV" || { echo "::error::PLUGINVAL: could not download pluginval"; exit 1; }
+          bad=0
+          for kind in AU VST3; do
+            if [ "$kind" = "AU" ]; then TARGET="$HOME/Library/Audio/Plug-Ins/Components/EightBitCyfucked.component"; else TARGET="${{ steps.find.outputs.vst3 }}"; fi
+            "$PV" --strictness-level 5 "$TARGET" > "pluginval-$kind.log" 2>&1; code=$?
+            tail -n 25 "pluginval-$kind.log"
+            if [ $code -eq 0 ]; then
+              echo "::notice::PLUGINVAL $kind: passed at strictness level 5"
+            else
+              bad=1
+              echo "::error::PLUGINVAL $kind: failed (exit code $code)"
+              grep -iE "fail|error|crash|assert" "pluginval-$kind.log" | head -12 | while IFS= read -r line; do echo "::error::PLUGINVAL $kind: $line"; done
+            fi
+          done
+          exit $bad
+
+      - name: Package
+        run: |
+          D=8BitCyfucked-macOS
+          mkdir -p $D
+          cp -R "${{ steps.find.outputs.au }}" "${{ steps.find.outputs.vst3 }}" $D/
+          cp auval.log pluginval-AU.log pluginval-VST3.log $D/
+          cp tools/install/INSTALL.txt $D/
+          cp tools/mapper/Cyfucked-Mapper.js "$D/8-Bit Cyfucked Mapper (paste into Scripter).txt"
+          # Easy installer for Logic (double-click; the same file in every particledots plugin, unchanged)
+          cp tools/install/Install-Unofficial-Plugin.command $D/
+          chmod +x $D/Install-Unofficial-Plugin.command
+          [ "$(md5 -q $D/Install-Unofficial-Plugin.command)" = "959ac29d9ae17571e61e8dc21870c93e" ] \
+            || { echo "::error::PACKAGE: the installer differs from the shared particledots installer"; exit 1; }
+          grep -q "THE MAPPER" $D/INSTALL.txt || { echo "::error::PACKAGE: INSTALL.txt has no mapper steps"; exit 1; }
+          codesign --verify --deep --strict $D/EightBitCyfucked.component
+          ditto -c -k --keepParent $D $D.zip
+          unzip -Z1 $D.zip | grep -E "Install-Unofficial|INSTALL.txt|Mapper|auval.log|Contents/MacOS/EightBitCyfucked$" | while IFS= read -r line; do echo "::notice::ZIP: $line"; done
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: 8BitCyfucked-macOS
+          path: 8BitCyfucked-macOS.zip
+          if-no-files-found: error
+
+  # Bryn's M4 runs macOS Tahoe: the finished package is validated on Apple Silicon and that macOS too.
+  silicon-check:
+    name: Validators on Apple Silicon
+    needs: build-macos
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: 8BitCyfucked-macOS
+      - name: auval, pluginval and the engine test on Apple Silicon
+        run: |
+          set +e
+          [ "$(uname -m)" = "arm64" ] || { echo "::error::SILICON: this is $(uname -m)"; exit 1; }
+          ditto -x -k 8BitCyfucked-macOS.zip .
+          mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
+          cp -R 8BitCyfucked-macOS/EightBitCyfucked.component "$HOME/Library/Audio/Plug-Ins/Components/"
+          killall -9 AudioComponentRegistrar 2>/dev/null
+          sleep 3
+          auval -v aumi Cphr Pdot > auval-silicon.log 2>&1
+          tail -n 15 auval-silicon.log
+          grep -q "AU VALIDATION SUCCEEDED" auval-silicon.log || { echo "::error::SILICON: auval did not succeed"; grep -iE "fail|error" auval-silicon.log | head -8 | while IFS= read -r line; do echo "::error::SILICON: $line"; done; exit 1; }
+          echo "::notice::SILICON: AU VALIDATION SUCCEEDED on macOS $(sw_vers -productVersion), $(uname -m)"
+          for try in 1 2 3; do
+            curl -fsSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip && unzip -q -o pluginval.zip -d pluginval-bin && break
+            sleep 10
+          done
+          PV="$(find pluginval-bin -type f -name pluginval -perm -u+x | head -n 1)"
+          "$PV" --strictness-level 5 "$HOME/Library/Audio/Plug-Ins/Components/EightBitCyfucked.component" > pluginval-silicon.log 2>&1; code=$?
+          tail -n 15 pluginval-silicon.log
+          [ $code -eq 0 ] || { echo "::error::SILICON: pluginval failed (exit code $code): $(grep -iE 'fail|error|crash' pluginval-silicon.log | head -n 3 | tr '\n' ' ')"; exit 1; }
+          echo "::notice::SILICON: pluginval AU passed at strictness level 5"
+          clang++ -std=c++17 -O2 -Iengine/include engine/src/*.cpp engine/tests/engine_test.cpp -o engine_test && ./engine_test > engine-silicon.log 2>&1; code=$?
+          tail -n 6 engine-silicon.log
+          [ $code -eq 0 ] || { echo "::error::SILICON: engine test: $(grep -hE 'FAIL|engine tests:' engine-silicon.log | head -n 3 | tr '\n' ' ')"; exit 1; }
+          echo "::notice::SILICON: $(grep -h 'engine tests:' engine-silicon.log)"
+
+  # A private DRAFT release (only people with access to the repo can see it) holding the package. Only when every job is
+  # green. Older drafts of this kind are removed first.
+  draft-release:
+    name: Private draft release
+    needs: [engine-test, mapper-test, plugin-check, build-macos, silicon-check]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: 8BitCyfucked-macOS
+      - name: Put the package into a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[] | select(.draft and (.name | test("^8-Bit Cyfucked test build"))) | .id'); do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+          done
+          gh release create "test-build-${GITHUB_RUN_NUMBER}" 8BitCyfucked-macOS.zip --draft --target "$GITHUB_SHA" \
+            --title "8-Bit Cyfucked test build ${GITHUB_RUN_NUMBER} (${GITHUB_SHA::7})" \
+            --notes "Same package as the 8BitCyfucked-macOS artifact of this run. Draft: not public."
+          echo "::notice::DRAFT-RELEASE: created test-build-${GITHUB_RUN_NUMBER}"

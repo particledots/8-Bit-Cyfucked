@@ -1,0 +1,42 @@
+8-Bit Cyfucked, version 0.1.0: install and set up
+
+INSTALL (once per Mac)
+1. Unzip.
+2. Open Terminal and run:   xattr -dr com.apple.quarantine ~/Downloads/8BitCyfucked-macOS/*
+   (adjust the path if you unzipped elsewhere; this clears the "downloaded from internet" block)
+3. Double-click Install-Unofficial-Plugin.command in this folder. It asks for your Mac password once and installs the
+   Audio Unit (EightBitCyfucked.component) for all users. It does not install the VST3.
+4. Open Logic. If 8-Bit Cyfucked is missing: Settings > Plug-in Manager, select 8-Bit Cyfucked, Reset & Rescan Selection.
+
+FIRST TRY (no mapper needed)
+5. Make a Software Instrument track with any instrument. Click an empty MIDI FX slot (above the instrument):
+   Audio Units > particledots > 8-Bit Cyfucked.
+6. Press Play. The lamps move down the register and the instrument plays. It only runs while Logic plays.
+
+THE MAPPER (once per Mac; only if you want the four CVs to move knobs)
+Logic has no CV, so 8-Bit Cyfucked sends its four CVs as MIDI CC, and a Scripter script turns them into knob moves.
+7. On that track, in the MIDI FX slot below 8-Bit Cyfucked: Scripter.
+8. In Scripter, click "Open Script in Editor". Select everything in the editor and delete it.
+9. Open "8-Bit Cyfucked Mapper (paste into Scripter).txt" from this folder, select all, copy, paste it into the Script
+   Editor, click "Run Script", and close the editor.
+10. In Scripter's preset menu (top of its window) choose "Save As..." and call it 8-Bit Cyfucked Mapper.
+    From now on it is in Scripter's preset menu on this Mac.
+
+EACH TRACK
+11. MIDI FX slot: 8-Bit Cyfucked. A slot below it: Scripter with the 8-Bit Cyfucked Mapper preset.
+12. In Scripter: set "Lane 1 source" to CV 1, 2, 3 or 4. Open "Lane 1 target", choose "Learn plug-in parameter", then
+    move once the knob you want moved (for example the instrument's filter cutoff).
+13. "Lane 1 min %" and "Lane 1 max %" set how far that knob sweeps (max below min turns it upside down).
+    Up to 8 lanes per Scripter; for more, add a second Scripter with the same preset below the first.
+Its CC (channel 8: CC 20 to 23 and 52 to 55) stop at the mapper; notes and everything else pass through.
+
+GOOD TO KNOW
+- Knobs: drag up or down; hold Shift for fine moves; double-click for the default. Velocity and the channel numbers: drag
+  the number up or down; double-click for the default. Start pattern: click the eight lamps.
+- Restart: the register begins again from the start pattern, and both LFOs from their beginning, every so many bars. So the
+  same bar always plays the same notes.
+- The keys you play are data by default and are not heard themselves (see Keys on the panel). A key exactly on a step
+  counts for that step.
+- Strobe holds the notes and the CVs; the stages move on underneath.
+- Dimmed controls do nothing with the present settings. Preset and Melody arrive with milestone 2.
+- Two particledots plugins on one track must be set to different CC channels (they are, unless you change them).
